@@ -3,6 +3,8 @@ VirtualCoin integration/staging tree
 
 https://x.com/PRVirtualCoin
 
+g7dfLYUjUo56aAr
+
 Copyright (c) 2009-2013 Bitcoin Developers
 Copyright (c) 2013-2026 VirtualCoin Developers
 
