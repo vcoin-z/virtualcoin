@@ -1,10 +1,10 @@
 VirtualCoin integration/staging tree
 ================================
 
-http://www.vcoin.ca
+https://x.com/PRVirtualCoin
 
 Copyright (c) 2009-2013 Bitcoin Developers
-Copyright (c) 2013-2014 VirtualCoin Developers
+Copyright (c) 2013-2026 VirtualCoin Developers
 
 What is VirtualCoin?
 ----------------
@@ -19,7 +19,7 @@ VirtualCoin is a lite version of Bitcoin using X11 as a proof-of-work algorithm.
  - Anonymous blockchain using VirtualSend technology (Based on CoinJoin): Beta Testing
 
 For more information, as well as an immediately useable, binary version of
-the VirtualCoin client sofware, see http://www.vcoin.ca.
+the VirtualCoin client sofware, see https://x.com/PRVirtualCoin.
 
 License:
 -------
