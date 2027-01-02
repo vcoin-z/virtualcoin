@@ -1,190 +1,225 @@
-Mac OS X virtualcoind build instructions
-====================================
+# macOS Build Guide
 
-Authors
--------
+**Updated for MacOS [15](https://www.apple.com/macos/macos-sequoia/)**
 
-* Laszlo Hanyecz <solar@heliacal.net>
-* Douglas Huff <dhuff@jrbobdobbs.org>
-* Colin Dean <cad@cad.cx>
-* Gavin Andresen <gavinandresen@gmail.com>
+This guide describes how to build virtualcoind, command-line utilities, and GUI on macOS.
 
-License
--------
+## Preparation
 
-Copyright (c) 2009-2012 Bitcoin Developers
+The commands in this guide should be executed in a Terminal application.
+macOS comes with a built-in Terminal located in:
 
-Distributed under the MIT/X11 software license, see the accompanying
-file COPYING or http://www.opensource.org/licenses/mit-license.php.
+```bash
+/Applications/Utilities/Terminal.app
+```
 
-This product includes software developed by the OpenSSL Project for use in
-the OpenSSL Toolkit (http://www.openssl.org/).
+### 1. Xcode Command Line Tools
 
-This product includes cryptographic software written by
-Eric Young (eay@cryptsoft.com) and UPnP software written by Thomas Bernard.
+The Xcode Command Line Tools are a collection of build tools for macOS.
+These tools must be installed in order to build VirtualCoin from source.
 
-Notes
------
+To install, run the following command from your terminal:
 
-See `doc/readme-qt.rst` for instructions on building VirtualCoin-Qt, the
-graphical user interface.
+``` bash
+xcode-select --install
+```
 
-Tested on OS X 10.5 through 10.8 on Intel processors only. PPC is not
-supported because it is big-endian.
+Upon running the command, you should see a popup appear.
+Click on `Install` to continue the installation process.
 
-All of the commands should be executed in a Terminal application. The
-built-in one is located in `/Applications/Utilities`.
+### 2. Homebrew Package Manager
 
-Preparation
------------
+Homebrew is a package manager for macOS that allows one to install packages from the command line easily.
+While several package managers are available for macOS, this guide will focus on Homebrew as it is the most popular.
+Since the examples in this guide which walk through the installation of a package will use Homebrew, it is recommended that you install it to follow along.
+Otherwise, you can adapt the commands to your package manager of choice.
 
-You need to install XCode with all the options checked so that the compiler
-and everything is available in /usr not just /Developer. XCode should be
-available on your OS X installation media, but if not, you can get the
-current version from https://developer.apple.com/xcode/. If you install
-Xcode 4.3 or later, you'll need to install its command line tools. This can
-be done in `Xcode > Preferences > Downloads > Components` and generally must
-be re-done or updated every time Xcode is updated.
+To install the Homebrew package manager, see: https://brew.sh
 
-There's an assumption that you already have `git` installed, as well. If
-not, it's the path of least resistance to install [Github for Mac](https://mac.github.com/)
-(OS X 10.7+) or
-[Git for OS X](https://code.google.com/p/git-osx-installer/). It is also
-available via Homebrew or MacPorts.
+Note: If you run into issues while installing Homebrew or pulling packages, refer to [Homebrew's troubleshooting page](https://docs.brew.sh/Troubleshooting).
 
-You will also need to install [Homebrew](http://mxcl.github.io/homebrew/)
-or [MacPorts](https://www.macports.org/) in order to install library
-dependencies. It's largely a religious decision which to choose, but, as of
-December 2012, MacPorts is a little easier because you can just install the
-dependencies immediately - no other work required. If you're unsure, read
-the instructions through first in order to assess what you want to do.
-Homebrew is a little more popular among those newer to OS X.
+### 3. Install Required Dependencies
 
-The installation of the actual dependencies is covered in the Instructions
-sections below.
+The first step is to download the required dependencies.
+These dependencies represent the packages required to get a barebones installation up and running.
 
-Instructions: MacPorts
-----------------------
+See [dependencies.md](dependencies.md) for a complete overview.
 
-### Install dependencies
+To install, run the following from your terminal:
 
-Installing the dependencies using MacPorts is very straightforward.
+``` bash
+brew install cmake boost pkgconf libevent capnp
+```
 
-    sudo port install boost db48@+no_java openssl miniupnpc
+#### Wallet Dependencies
 
-### Building `virtualcoind`
+If you do not need wallet functionality, you can use `-DENABLE_WALLET=OFF` in
+the `cmake -B` step below.
 
-1. Clone the github tree to get the source code and go into the directory.
+SQLite is required, but since macOS ships with a useable `sqlite` package, you don't need to
+install anything.
 
-        git clone git@github.com:virtualcoin-project/virtualcoin.git virtualcoin
-        cd virtualcoin
+#### IPC Dependencies
 
-2.  Build virtualcoind:
+If you do not need IPC functionality (see [multiprocess.md](multiprocess.md))
+you can omit `capnp` and use `-DENABLE_IPC=OFF` in the `cmake -B` step below.
 
-        cd src
-        make -f makefile.osx
+### 4. Locate VirtualCoin source
 
-3.  It is a good idea to build and run the unit tests, too:
+`git` should already be installed by default on your system.
+Now that all the required dependencies are installed, locate your existing VirtualCoin source checkout.
+All build scripts and commands will run from this directory.
 
-        make -f makefile.osx test
+``` bash
+cd /path/to/virtualcoin-source
+```
 
-Instructions: HomeBrew
-----------------------
+### 5. Install Optional Dependencies
 
-#### Install dependencies using Homebrew
+#### GUI Dependencies
 
-        brew install boost miniupnpc openssl berkeley-db4
+###### Qt
 
-Note: After you have installed the dependencies, you should check that the Brew installed version of OpenSSL is the one available for compilation. You can check this by typing
+VirtualCoin includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
+Qt, libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
 
-        openssl version
+``` bash
+brew install qt@6
+```
 
-into Terminal. You should see OpenSSL 1.0.1e 11 Feb 2013.
+Note: Building with Qt binaries downloaded from the Qt website is not officially supported.
+See the notes in [#7714](https://github.com/bitcoin/bitcoin/issues/7714).
 
-If not, you can ensure that the Brew OpenSSL is correctly linked by running
+###### libqrencode
 
-        brew link openssl --force
+The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
 
-Rerunning "openssl version" should now return the correct version.
+``` bash
+brew install qrencode
+```
 
-### Building `virtualcoind`
+Otherwise, if you don't need QR encoding support, you can pass `-DWITH_QRENCODE=OFF` to disable this feature.
 
-1. Clone the github tree to get the source code and go into the directory.
+---
 
-        git clone git@github.com:virtualcoin-project/virtualcoin.git virtualcoin
-        cd virtualcoin
+#### ZMQ Dependencies
 
-2.  Modify source in order to pick up the `openssl` library.
+Support for ZMQ notifications requires the following dependency.
+Skip if you do not need ZMQ functionality.
 
-    Edit `makefile.osx` to account for library location differences. There's a
-    diff in `contrib/homebrew/makefile.osx.patch` that shows what you need to
-    change, or you can just patch by doing
+``` bash
+brew install zeromq
+```
 
-        patch -p1 < contrib/homebrew/makefile.osx.patch
+Check out the [further configuration](#further-configuration) section for more information.
 
-    If you are building on OSX Mavericks or above, apply the following patch
-    instead:
+For more information on ZMQ, see: [zmq.md](zmq.md)
 
-        patch -p1 < contrib/homebrew/makefile.osx.mavericks.patch
+---
 
-3.  Build virtualcoind:
+#### Test Suite Dependencies
 
-        cd src
-        make -f makefile.osx
+There is an included test suite that is useful for testing code changes when developing.
+To run the test suite (recommended), you will need to have Python 3 installed:
 
-4.  It is a good idea to build and run the unit tests, too:
+``` bash
+brew install python
+```
 
-        make -f makefile.osx test
+---
 
-Creating a release build
-------------------------
+#### Deploy Dependencies
 
-A virtualcoind binary is not included in the VirtualCoin-Qt.app bundle. You can ignore
-this section if you are building `virtualcoind` for your own use.
+You can [deploy](#3-deploy-optional) a `.zip` containing the VirtualCoin application.
+It is required that you have `python` and `zip` installed.
 
-If you are building `litecond` for others, your build machine should be set up
-as follows for maximum compatibility:
+## Building VirtualCoin
 
-All dependencies should be compiled with these flags:
+### 1. Configuration
 
-    -mmacosx-version-min=10.5 -arch i386 -isysroot /Developer/SDKs/MacOSX10.5.sdk
+There are many ways to configure VirtualCoin, here are a few common examples:
 
-For MacPorts, that means editing your macports.conf and setting
-`macosx_deployment_target` and `build_arch`:
+##### Wallet (only SQlite) and GUI Support:
 
-    macosx_deployment_target=10.5
-    build_arch=i386
+This enables the GUI.
+If `sqlite` or `qt` are not installed, this will throw an error.
 
-... and then uninstalling and re-installing, or simply rebuilding, all ports.
+``` bash
+cmake -B build -DBUILD_GUI=ON
+```
 
-As of December 2012, the `boost` port does not obey `macosx_deployment_target`.
-Download `http://gavinandresen-bitcoin.s3.amazonaws.com/boost_macports_fix.zip`
-for a fix. Some ports also seem to obey either `build_arch` or
-`macosx_deployment_target`, but not both at the same time. For example, building
-on an OS X 10.6 64-bit machine fails. Official release builds of VirtualCoin-Qt are
-compiled on an OS X 10.6 32-bit machine to workaround that problem.
+##### No Wallet or GUI
 
-Once dependencies are compiled, creating `VirtualCoin-Qt.app` is easy:
+``` bash
+cmake -B build -DENABLE_WALLET=OFF
+```
 
-    make -f Makefile.osx RELEASE=1
+##### Further Configuration
 
-Running
--------
+You may want to dig deeper into the configuration options to achieve your desired behavior.
+Examine the output of the following command for a full list of configuration options:
 
-It's now available at `./virtualcoind`, provided that you are still in the `src`
-directory. We have to first create the RPC configuration file, though.
+``` bash
+cmake -B build -LH
+```
 
-Run `./virtualcoind` to get the filename where it should be put, or just try these
-commands:
+### 2. Compile
 
-    echo -e "rpcuser=virtualcoinrpc\nrpcpassword=$(xxd -l 16 -p /dev/urandom)" > "/Users/${USER}/Library/Application Support/VirtualCoin/virtualcoin.conf"
-    chmod 600 "/Users/${USER}/Library/Application Support/VirtualCoin/virtualcoin.conf"
+After configuration, you are ready to compile.
+Run the following in your terminal to compile VirtualCoin:
 
-When next you run it, it will start downloading the blockchain, but it won't
-output anything while it's doing this. This process may take several hours.
+``` bash
+cmake --build build --parallel 8
+ctest --test-dir build --output-on-failure -j8
+```
 
-Other commands:
+### 3. Deploy (optional)
 
-    ./virtualcoind --help  # for a list of command-line options.
-    ./virtualcoind -daemon # to start the virtualcoin daemon.
-    ./virtualcoind help    # When the daemon is running, to get a list of RPC commands
+You can also create a  `.zip` containing the `.app` bundle by running the following command:
+
+``` bash
+cmake --build build --target deploy --parallel 8
+```
+
+## Running VirtualCoin
+
+VirtualCoin should now be available at `./build/bin/virtualcoind`.
+If you compiled support for the GUI, it should be available at `./build/bin/virtualcoin-qt`.
+
+There is also a multifunction command line interface at `./build/bin/virtualcoin`
+supporting subcommands like `virtualcoin node`, `virtualcoin gui`, `virtualcoin rpc`, and
+others that can be listed with `virtualcoin help`.
+
+The first time you run `virtualcoind` or `virtualcoin-qt`, it will start downloading the blockchain.
+This process could take many hours, or even days on slower than average systems.
+
+By default, blockchain and wallet data files will be stored in:
+
+``` bash
+/Users/${USER}/Library/Application Support/VirtualCoin/
+```
+
+Before running, you may create an empty configuration file:
+
+```shell
+mkdir -p "/Users/${USER}/Library/Application Support/VirtualCoin"
+
+touch "/Users/${USER}/Library/Application Support/VirtualCoin/virtualcoin.conf"
+
+chmod 600 "/Users/${USER}/Library/Application Support/VirtualCoin/virtualcoin.conf"
+```
+
+You can monitor the download process by looking at the debug.log file:
+
+```shell
+tail -f $HOME/Library/Application\ Support/VirtualCoin/debug.log
+```
+
+## Other commands:
+
+```shell
+./build/bin/virtualcoind -daemon      # Starts the virtualcoin daemon.
+./build/bin/virtualcoin-cli --help    # Outputs a list of command-line options.
+./build/bin/virtualcoin-cli help      # Outputs a list of RPC commands when the daemon is running.
+./build/bin/virtualcoin-qt -server # Starts the virtualcoin-qt server mode, allows virtualcoin-cli control
+```

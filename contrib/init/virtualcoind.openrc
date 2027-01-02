@@ -1,0 +1,87 @@
+#!/sbin/openrc-run
+
+VIRTUALCOIND_DEFAULT_DATADIR="/var/lib/virtualcoind"
+
+VIRTUALCOIND_CONFIGFILE=${VIRTUALCOIND_CONFIGFILE:-/etc/virtualcoin/virtualcoin.conf}
+VIRTUALCOIND_PIDDIR=${VIRTUALCOIND_PIDDIR:-/var/run/virtualcoind}
+VIRTUALCOIND_PIDFILE=${VIRTUALCOIND_PIDFILE:-${VIRTUALCOIND_PIDDIR}/virtualcoind.pid}
+VIRTUALCOIND_DATADIR=${VIRTUALCOIND_DATADIR:-${VIRTUALCOIND_DEFAULT_DATADIR}}
+VIRTUALCOIND_USER=${VIRTUALCOIND_USER:-virtualcoin}
+VIRTUALCOIND_GROUP=${VIRTUALCOIND_GROUP:-virtualcoin}
+VIRTUALCOIND_BIN=${VIRTUALCOIND_BIN:-/usr/bin/virtualcoind}
+VIRTUALCOIND_NICE=${VIRTUALCOIND_NICE:-${NICELEVEL:-0}}
+VIRTUALCOIND_OPTS="${VIRTUALCOIND_OPTS:-${VIRTUALCOIN_OPTS}}"
+
+name="VirtualCoin Core Daemon"
+description="VirtualCoin cryptocurrency P2P network daemon"
+
+command="/usr/bin/virtualcoind"
+command_args="-pid=\"${VIRTUALCOIND_PIDFILE}\" \
+		-conf=\"${VIRTUALCOIND_CONFIGFILE}\" \
+		-datadir=\"${VIRTUALCOIND_DATADIR}\" \
+		-daemon \
+		${VIRTUALCOIND_OPTS}"
+
+required_files="${VIRTUALCOIND_CONFIGFILE}"
+start_stop_daemon_args="-u ${VIRTUALCOIND_USER} \
+			-N ${VIRTUALCOIND_NICE} -w 2000"
+pidfile="${VIRTUALCOIND_PIDFILE}"
+
+# The retry schedule to use when stopping the daemon. Could be either
+# a timeout in seconds or multiple signal/timeout pairs (like
+# "SIGKILL/180 SIGTERM/300")
+retry="${VIRTUALCOIND_SIGTERM_TIMEOUT}"
+
+depend() {
+	need localmount net
+}
+
+# verify
+# 1) that the datadir exists and is writable (or create it)
+# 2) that a directory for the pid exists and is writable
+# 3) ownership and permissions on the config file
+start_pre() {
+	checkpath \
+	-d \
+	--mode 0750 \
+	--owner "${VIRTUALCOIND_USER}:${VIRTUALCOIND_GROUP}" \
+	"${VIRTUALCOIND_DATADIR}"
+
+	checkpath \
+	-d \
+	--mode 0755 \
+	--owner "${VIRTUALCOIND_USER}:${VIRTUALCOIND_GROUP}" \
+	"${VIRTUALCOIND_PIDDIR}"
+
+	checkpath -f \
+	-o "${VIRTUALCOIND_USER}:${VIRTUALCOIND_GROUP}" \
+	-m 0660 \
+	"${VIRTUALCOIND_CONFIGFILE}"
+
+	checkconfig || return 1
+}
+
+checkconfig()
+{
+	if grep -qs '^rpcuser=' "${VIRTUALCOIND_CONFIGFILE}" && \
+		! grep -qs '^rpcpassword=' "${VIRTUALCOIND_CONFIGFILE}" ; then
+		eerror ""
+		eerror "ERROR: You must set a secure rpcpassword to run virtualcoind."
+		eerror "The setting must appear in ${VIRTUALCOIND_CONFIGFILE}"
+		eerror ""
+		eerror "This password is security critical to securing wallets "
+		eerror "and must not be the same as the rpcuser setting."
+		eerror "You can generate a suitable random password using the following "
+		eerror "command from the shell:"
+		eerror ""
+		eerror "bash -c 'tr -dc a-zA-Z0-9 < /dev/urandom | head -c32 && echo'"
+		eerror ""
+		eerror "It is recommended that you also set alertnotify so you are "
+		eerror "notified of problems:"
+		eerror ""
+		eerror "ie: alertnotify=echo %%s | mail -s \"VirtualCoin Alert\"" \
+			"admin@foo.com"
+		eerror ""
+		return 1
+	fi
+}

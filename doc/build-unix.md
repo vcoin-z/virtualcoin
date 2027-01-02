@@ -1,154 +1,219 @@
-Copyright (c) 2009-2013 Bitcoin Developers
-
-Distributed under the MIT/X11 software license, see the accompanying
-file COPYING or http://www.opensource.org/licenses/mit-license.php.
-This product includes software developed by the OpenSSL Project for use in the [OpenSSL Toolkit](http://www.openssl.org/). This product includes
-cryptographic software written by Eric Young ([eay@cryptsoft.com](mailto:eay@cryptsoft.com)), and UPnP software written by Thomas Bernard.
-
 UNIX BUILD NOTES
 ====================
+Some notes on how to build VirtualCoin in Unix.
+
+(For BSD specific instructions, see `build-*bsd.md` in this directory.)
 
 To Build
 ---------------------
 
-	cd src/
-	make -f makefile.unix		# Headless virtualcoin
+```bash
+cmake -B build
+```
+Run `cmake -B build -LH` to see the full list of available options.
 
-See readme-qt.rst for instructions on building VirtualCoin-Qt, the graphical user interface.
+```bash
+cmake --build build --parallel 8
+cmake --install build  # Optional
+```
 
-Dependencies
----------------------
+Optional CPU features:
+- The scrypt SSE2 implementation is compiled when the compiler supports `-msse2`
+  and CMake detects SSE2. This defines `USE_SSE2` and adds `scrypt-sse2.cpp` to
+  `bitcoin_crypto`. Disable explicitly with `-DENABLE_SSE2=OFF`.
 
- Library     Purpose           Description
- -------     -------           -----------
- libssl      SSL Support       Secure communications
- libdb4.8    Berkeley DB       Blockchain & wallet storage
- libboost    Boost             C++ Library
- miniupnpc   UPnP Support      Optional firewall-jumping support
+See below for instructions on how to [install the dependencies on popular Linux
+distributions](#linux-distribution-specific-instructions), or the
+[dependencies](#dependencies) section for a complete overview.
 
-[miniupnpc](http://miniupnp.free.fr/) may be used for UPnP port mapping.  It can be downloaded from [here](
-http://miniupnp.tuxfamily.org/files/).  UPnP support is compiled in and
-turned off by default.  Set USE_UPNP to a different value to control this:
+## Memory Requirements
 
-	USE_UPNP=     No UPnP support miniupnp not required
-	USE_UPNP=0    (the default) UPnP support turned off by default at runtime
-	USE_UPNP=1    UPnP support turned on by default at runtime
+C++ compilers are memory-hungry. It is recommended to have at least 1.5 GB of
+memory available when compiling VirtualCoin. On systems with less, gcc can be
+tuned to conserve memory with additional `CMAKE_CXX_FLAGS`:
 
-IPv6 support may be disabled by setting:
 
-	USE_IPV6=0    Disable IPv6 support
+    cmake -B build -DCMAKE_CXX_FLAGS="--param ggc-min-expand=1 --param ggc-min-heapsize=32768"
 
-Licenses of statically linked libraries:
- Berkeley DB   New BSD license with additional requirement that linked
-               software must be free open source
- Boost         MIT-like license
- miniupnpc     New (3-clause) BSD license
+Alternatively, or in addition, debugging information can be skipped for compilation.
+For the default build type `RelWithDebInfo`, the default compile flags are
+`-O2 -g`, and can be changed with:
 
-- Versions used in this release:
--  GCC           4.3.3
--  OpenSSL       1.0.1c
--  Berkeley DB   4.8.30.NC
--  Boost         1.37
--  miniupnpc     1.6
+    cmake -B build -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g0"
 
-Dependency Build Instructions: Ubuntu & Debian
-----------------------------------------------
+Finally, clang (often less resource hungry) can be used instead of gcc, which is used by default:
+
+    cmake -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
+
+## Linux Distribution Specific Instructions
+
+### Ubuntu & Debian
+
+#### Dependency Build Instructions
+
 Build requirements:
 
-	sudo apt-get install build-essential
-	sudo apt-get install libssl-dev
+    sudo apt-get install build-essential cmake pkgconf python3
 
-for Ubuntu 12.04:
+Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
 
-	sudo apt-get install libboost-all-dev
+    sudo apt-get install libevent-dev libboost-dev
 
- db4.8 packages are available [here](https://launchpad.net/~bitcoin/+archive/bitcoin).
+SQLite is required for the wallet:
 
- Ubuntu precise has packages for libdb5.1-dev and libdb5.1++-dev,
- but using these will break binary wallet compatibility, and is not recommended.
+    sudo apt install libsqlite3-dev
 
-for other Ubuntu & Debian:
+To build VirtualCoin without the wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-	sudo apt-get install libdb4.8-dev
-	sudo apt-get install libdb4.8++-dev
-	sudo apt-get install libboost1.37-dev
- (If using Boost 1.37, append -mt to the boost libraries in the makefile)
+Cap'n Proto is needed for IPC functionality (see [multiprocess.md](multiprocess.md)):
 
-Optional:
+    sudo apt-get install libcapnp-dev capnproto
 
-	sudo apt-get install libminiupnpc-dev (see USE_UPNP compile flag)
+Compile with `-DENABLE_IPC=OFF` if you do not need IPC functionality.
 
+ZMQ-enabled binaries are compiled with `-DWITH_ZMQ=ON` and require the following dependency:
 
-Notes
------
-The release is built with GCC and then "strip bitcoind" to strip the debug
-symbols, which reduces the executable size by about 90%.
+    sudo apt-get install libzmq3-dev
 
+User-Space, Statically Defined Tracing (USDT) dependencies:
 
-miniupnpc
----------
-	tar -xzvf miniupnpc-1.6.tar.gz
-	cd miniupnpc-1.6
-	make
-	sudo su
-	make install
+    sudo apt install systemtap-sdt-dev
 
+GUI dependencies:
 
-Berkeley DB
------------
-You need Berkeley DB 4.8.  If you have to build Berkeley DB yourself:
+VirtualCoin includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
+the necessary parts of Qt, the libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
 
-	../dist/configure --enable-cxx
-	make
+    sudo apt-get install qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-tools-dev-tools libgl-dev
+
+Additionally, to support Wayland protocol for modern desktop environments:
+
+    sudo apt install qt6-wayland
+
+The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
+
+    sudo apt-get install libqrencode-dev
+
+Otherwise, if you don't need QR encoding support, use the `-DWITH_QRENCODE=OFF` option to disable this feature in order to compile the GUI.
 
 
-Boost
------
-If you need to build Boost yourself:
+### Fedora
 
-	sudo su
-	./bootstrap.sh
-	./bjam install
+#### Dependency Build Instructions
 
+Build requirements:
 
-Security
---------
-To help make your virtualcoin installation more secure by making certain attacks impossible to
-exploit even if a vulnerability is found, you can take the following measures:
+    sudo dnf install gcc-c++ cmake make python3
 
-* Position Independent Executable
-    Build position independent code to take advantage of Address Space Layout Randomization
-    offered by some kernels. An attacker who is able to cause execution of code at an arbitrary
-    memory location is thwarted if he doesn't know where anything useful is located.
-    The stack and heap are randomly located by default but this allows the code section to be
-    randomly located as well.
+Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
 
-    On an Amd64 processor where a library was not compiled with -fPIC, this will cause an error
-    such as: "relocation R_X86_64_32 against `......' can not be used when making a shared object;"
+    sudo dnf install libevent-devel boost-devel
 
-    To build with PIE, use:
-    make -f makefile.unix ... -e PIE=1
+SQLite is required for the wallet:
 
-    To test that you have built PIE executable, install scanelf, part of paxutils, and use:
+    sudo dnf install sqlite-devel
 
-    	scanelf -e ./virtualcoin
+To build VirtualCoin without the wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
 
-    The output should contain:
-     TYPE
-    ET_DYN
+ZMQ-enabled binaries are compiled with `-DWITH_ZMQ=ON` and require the following dependency:
 
-* Non-executable Stack
-    If the stack is executable then trivial stack based buffer overflow exploits are possible if
-    vulnerable buffers are found. By default, bitcoin should be built with a non-executable stack
-    but if one of the libraries it uses asks for an executable stack or someone makes a mistake
-    and uses a compiler extension which requires an executable stack, it will silently build an
-    executable without the non-executable stack protection.
+    sudo dnf install zeromq-devel
 
-    To verify that the stack is non-executable after compiling use:
-    `scanelf -e ./virtualcoin`
+User-Space, Statically Defined Tracing (USDT) dependencies:
 
-    the output should contain:
-	STK/REL/PTL
-	RW- R-- RW-
+    sudo dnf install systemtap-sdt-devel
 
-    The STK RW- means that the stack is readable and writeable but not executable.
+Cap'n Proto is needed for IPC functionality (see [multiprocess.md](multiprocess.md)):
+
+    sudo dnf install capnproto capnproto-devel
+
+Compile with `-DENABLE_IPC=OFF` if you do not need IPC functionality.
+
+GUI dependencies:
+
+VirtualCoin includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
+the necessary parts of Qt, the libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
+
+    sudo dnf install qt6-qtbase-devel qt6-qttools-devel
+
+Additionally, to support Wayland protocol for modern desktop environments:
+
+    sudo dnf install qt6-qtwayland
+
+The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
+
+    sudo dnf install qrencode-devel
+
+Otherwise, if you don't need QR encoding support, use the `-DWITH_QRENCODE=OFF` option to disable this feature in order to compile the GUI.
+
+### Alpine
+
+#### Dependency Build Instructions
+
+Build requirements:
+
+    apk add build-base cmake linux-headers pkgconf python3
+
+Now, you can either build from self-compiled [depends](#dependencies) or install the required dependencies:
+
+    apk add libevent-dev boost-dev
+
+SQLite is required for the wallet:
+
+    apk add sqlite-dev
+
+To build VirtualCoin without the wallet, see [*Disable-wallet mode*](#disable-wallet-mode)
+
+Cap'n Proto is needed for IPC functionality (see [multiprocess.md](multiprocess.md)):
+
+    apk add capnproto capnproto-dev
+
+Compile with `-DENABLE_IPC=OFF` if you do not need IPC functionality.
+
+ZMQ dependencies (provides ZMQ API):
+
+    apk add zeromq-dev
+
+User-Space, Statically Defined Tracing (USDT) is not supported or tested on Alpine Linux at this time.
+
+GUI dependencies:
+
+VirtualCoin includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
+the necessary parts of Qt, the libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
+
+    apk add qt6-qtbase-dev  qt6-qttools-dev
+
+The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
+
+    apk add libqrencode-dev
+
+Otherwise, if you don't need QR encoding support, use the `-DWITH_QRENCODE=OFF` option to disable this feature in order to compile the GUI.
+
+## Dependencies
+
+See [dependencies.md](dependencies.md) for a complete overview, and
+[depends](/depends/README.md) on how to compile them yourself, if you wish to
+not use the packages of your Linux distribution.
+
+Disable-wallet mode
+--------------------
+When the intention is to only run a P2P node, without a wallet, VirtualCoin can
+be compiled in disable-wallet mode with:
+
+    cmake -B build -DENABLE_WALLET=OFF
+
+In this case there is no dependency on SQLite.
+
+Mining is also possible in disable-wallet mode using the `getblocktemplate` RPC call.
+
+Setup and Build Example: Arch Linux
+-----------------------------------
+This example lists the steps necessary to setup and build a command line only distribution of the latest changes on Arch Linux:
+
+    pacman --sync --needed capnproto cmake boost gcc git libevent make python sqlite
+    cd /path/to/virtualcoin-source
+    cmake -B build
+    cmake --build build --parallel 8
+    ctest --test-dir build --output-on-failure -j8
+    ./build/bin/virtualcoind --help
+    ./build/bin/virtualcoin help

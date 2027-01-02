@@ -1,231 +1,1170 @@
+// Copyright (c) 2011-2022 The Bitcoin Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <addresstype.h>
+#include <coins.h>
+#include <common/system.h>
+#include <consensus/consensus.h>
+#include <consensus/merkle.h>
+#include <consensus/tx_verify.h>
+#include <interfaces/mining.h>
+#include <node/kernel_notifications.h>
+#include <util/signalinterrupt.h>
+#include <node/miner.h>
+#include <policy/policy.h>
+#include <test/util/mining.h>
+#include <test/util/random.h>
+#include <test/util/transaction_utils.h>
+#include <test/util/txmempool.h>
+#include <txmempool.h>
+#include <uint256.h>
+#include <util/check.h>
+#include <util/feefrac.h>
+#include <util/strencodings.h>
+#include <util/string.h>
+#include <util/time.h>
+#include <util/translation.h>
+#include <validation.h>
+#include <versionbits.h>
+#include <pow.h>
+
+#include <test/util/setup_common.h>
+
+#include <future>
+#include <memory>
+#include <numeric>
+#include <vector>
+
 #include <boost/test/unit_test.hpp>
 
-#include "init.h"
-#include "main.h"
-#include "uint256.h"
-#include "util.h"
-#include "wallet.h"
+using namespace util::hex_literals;
+using interfaces::BlockTemplate;
+using interfaces::Mining;
+using node::BlockAssembler;
 
-/*extern void SHA256Transform(void* pstate, void* pinput, const void* pinit);
+namespace miner_tests {
+struct MinerTestingSetup : public TestingSetup {
 
-BOOST_AUTO_TEST_SUITE(miner_tests)
+    // Use the existing test network difficulty for general
+    // block assembly and transaction selection tests.
+    MinerTestingSetup() : TestingSetup{ChainType::TESTNET} {}
 
-static
-struct {
-    unsigned char extranonce;
-    unsigned int nonce;
-} blockinfo[] = {
-    {4, 0xa4ad9f65}, {2, 0x15cf2b27}, {1, 0x037620ac}, {1, 0x700d9c54},
-    {2, 0xce79f74f}, {2, 0x52d9c194}, {1, 0x77bc3efc}, {2, 0xbb62c5e8},
-    {2, 0x83ff997a}, {1, 0x48b984ee}, {1, 0xef925da0}, {2, 0x680d2979},
-    {2, 0x08953af7}, {1, 0x087dd553}, {2, 0x210e2818}, {2, 0xdfffcdef},
-    {1, 0xeea1b209}, {2, 0xba4a8943}, {1, 0xa7333e77}, {1, 0x344f3e2a},
-    {3, 0xd651f08e}, {2, 0xeca3957f}, {2, 0xca35aa49}, {1, 0x6bb2065d},
-    {2, 0x0170ee44}, {1, 0x6e12f4aa}, {2, 0x43f4f4db}, {2, 0x279c1c44},
-    {2, 0xb5a50f10}, {2, 0xb3902841}, {2, 0xd198647e}, {2, 0x6bc40d88},
-    {1, 0x633a9a1c}, {2, 0x9a722ed8}, {2, 0x55580d10}, {1, 0xd65022a1},
-    {2, 0xa12ffcc8}, {1, 0x75a6a9c7}, {2, 0xfb7c80b7}, {1, 0xe8403e6c},
-    {1, 0xe34017a0}, {3, 0x659e177b}, {2, 0xba5c40bf}, {5, 0x022f11ef},
-    {1, 0xa9ab516a}, {5, 0xd0999ed4}, {1, 0x37277cb3}, {1, 0x830f735f},
-    {1, 0xc6e3d947}, {2, 0x824a0c1b}, {1, 0x99962416}, {1, 0x75336f63},
-    {1, 0xaacf0fea}, {1, 0xd6531aec}, {5, 0x7afcf541}, {5, 0x9d6fac0d},
-    {1, 0x4cf5c4df}, {1, 0xabe0f2a0}, {6, 0x4a3dac18}, {2, 0xf265febe},
-    {2, 0x1bc9f23f}, {1, 0xad49ab71}, {1, 0x9f2d8923}, {1, 0x15acb65d},
-    {2, 0xd1cecb52}, {2, 0xf856808b}, {1, 0x0fa96e29}, {1, 0xe063ecbc},
-    {1, 0x78d926c6}, {5, 0x3e38ad35}, {5, 0x73901915}, {1, 0x63424be0},
-    {1, 0x6d6b0a1d}, {2, 0x888ba681}, {2, 0xe96b0714}, {1, 0xb7fcaa55},
-    {2, 0x19c106eb}, {1, 0x5aa13484}, {2, 0x5bf4c2f3}, {2, 0x94d401dd},
-    {1, 0xa9bc23d9}, {1, 0x3a69c375}, {1, 0x56ed2006}, {5, 0x85ba6dbd},
-    {1, 0xfd9b2000}, {1, 0x2b2be19a}, {1, 0xba724468}, {1, 0x717eb6e5},
-    {1, 0x70de86d9}, {1, 0x74e23a42}, {1, 0x49e92832}, {2, 0x6926dbb9},
-    {0, 0x64452497}, {1, 0x54306d6f}, {2, 0x97ebf052}, {2, 0x55198b70},
-    {2, 0x03fe61f0}, {1, 0x98f9e67f}, {1, 0xc0842a09}, {1, 0xdfed39c5},
-    {1, 0x3144223e}, {1, 0xb3d12f84}, {1, 0x7366ceb7}, {5, 0x6240691b},
-    {2, 0xd3529b57}, {1, 0xf4cae3b1}, {1, 0x5b1df222}, {1, 0xa16a5c70},
-    {2, 0xbbccedc6}, {2, 0xfe38d0ef},
+    void TestPackageSelection(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    void TestSigOpsAdjustedWeightChunkLimit(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    void TestBasicMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst, int baseheight) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    void TestPrioritisedMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool TestSequenceLocks(const CTransaction& tx, CTxMemPool& tx_mempool) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        CCoinsViewMemPool view_mempool{&m_node.chainman->ActiveChainstate().CoinsTip(), tx_mempool};
+        CBlockIndex* tip{m_node.chainman->ActiveChain().Tip()};
+        const std::optional<LockPoints> lock_points{CalculateLockPointsAtTip(tip, view_mempool, tx)};
+        return lock_points.has_value() && CheckSequenceLocksAtTip(tip, *lock_points);
+    }
+    CTxMemPool& MakeMempool()
+    {
+        // Delete the previous mempool to ensure with valgrind that the old
+        // pointer is not accessed, when the new one should be accessed
+        // instead.
+        m_node.mempool.reset();
+        bilingual_str error;
+        auto opts = MemPoolOptionsForTest(m_node);
+        // The "block size > limit" test creates a cluster of 1192590 vbytes,
+        // so set the cluster vbytes limit big enough so that the txgraph
+        // doesn't become oversized.
+        opts.limits.cluster_size_vbytes = 1'200'000;
+        m_node.mempool = std::make_unique<CTxMemPool>(opts, error);
+        Assert(error.empty());
+        return *m_node.mempool;
+    }
+    std::unique_ptr<Mining> MakeMining()
+    {
+        return interfaces::MakeMining(m_node, /*wait_loaded=*/false);
+    }
 };
+} // namespace miner_tests
+
+struct MainnetMinerTestingSetup : public TestingSetup {
+    MainnetMinerTestingSetup() : TestingSetup{ChainType::MAIN} {}
+};
+
+BOOST_FIXTURE_TEST_SUITE(miner_tests, MinerTestingSetup)
+
+static CFeeRate blockMinFeeRate = CFeeRate(DEFAULT_BLOCK_MIN_TX_FEE);
+
+constexpr static struct {
+    unsigned int extranonce;
+    unsigned int nonce;
+} BLOCKINFO[]{{0, 3552706918},   {500, 37506755},   {1000, 948987788}, {400, 524762339},  {800, 258510074},  {300, 102309278},
+              {1300, 54365202},  {600, 1107740426}, {1000, 203094491}, {900, 391178848},  {800, 381177271},  {600, 87188412},
+              {0, 66522866},     {800, 874942736},  {1000, 89200838},  {400, 312638088},  {400, 66263693},   {500, 924648304},
+              {400, 369913599},  {500, 47630099},   {500, 115045364},  {100, 277026602},  {1100, 809621409}, {700, 155345322},
+              {800, 943579953},  {400, 28200730},   {900, 77200495},   {0, 105935488},    {400, 698721821},  {500, 111098863},
+              {1300, 445389594}, {500, 621849894},  {1400, 56010046},  {1100, 370669776}, {1200, 380301940}, {1200, 110654905},
+              {400, 213771024},  {1500, 120014726}, {1200, 835019014}, {1500, 624817237}, {900, 1404297},    {400, 189414558},
+              {400, 293178348},  {1100, 15393789},  {600, 396764180},  {800, 1387046371}, {800, 199368303},  {700, 111496662},
+              {100, 129759616},  {200, 536577982},  {500, 125881300},  {500, 101053391},  {1200, 471590548}, {900, 86957729},
+              {1200, 179604104}, {600, 68658642},   {1000, 203295701}, {500, 139615361},  {900, 233693412},  {300, 153225163},
+              {0, 27616254},     {1200, 9856191},   {100, 220392722},  {200, 66257599},   {1100, 145489641}, {1300, 37859442},
+              {400, 5816075},    {1200, 215752117}, {1400, 32361482},  {1400, 6529223},   {500, 143332977},  {800, 878392},
+              {700, 159290408},  {400, 123197595},  {700, 43988693},   {300, 304224916},  {700, 214771621},  {1100, 274148273},
+              {400, 285632418},  {1100, 923451065}, {600, 12818092},   {1200, 736282054}, {1000, 246683167}, {600, 92950402},
+              {1400, 29223405},  {1000, 841327192}, {700, 174301283},  {1400, 214009854}, {1000, 6989517},   {1200, 278226956},
+              {700, 540219613},  {400, 93663104},   {1100, 152345635}, {1500, 464194499}, {1300, 333850111}, {600, 258311263},
+              {600, 90173162},   {1000, 33590797},  {1500, 332866027}, {100, 204704427},  {1000, 463153545}, {800, 303244785},
+              {600, 88096214},   {0, 137477892},    {1200, 195514506}, {300, 704114595},  {900, 292087369},  {1400, 758684870},
+              {1300, 163493028}, {1200, 53151293}};
+
+static std::unique_ptr<CBlockIndex> CreateBlockIndex(int nHeight, CBlockIndex* active_chain_tip) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+{
+    auto index{std::make_unique<CBlockIndex>()};
+    index->nHeight = nHeight;
+    index->pprev = active_chain_tip;
+    return index;
+}
+
+// Test suite for ancestor feerate transaction selection.
+// Implemented as an additional function, rather than a separate test case,
+// to allow reusing the blockchain created in CreateNewBlock_validity.
+void MinerTestingSetup::TestPackageSelection(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst)
+{
+    AssertLockHeld(cs_main);
+
+    SetMockTime(
+        Assert(m_node.chainman)->ActiveChain().Tip()->GetBlockTime() + 1);
+
+    CTxMemPool& tx_mempool{MakeMempool()};
+    auto mining{MakeMining()};
+    BlockAssembler::Options options;
+    options.coinbase_output_script = scriptPubKey;
+
+    LOCK(tx_mempool.cs);
+    auto empty_template{mining->createNewBlock(options)};
+    BOOST_REQUIRE(empty_template);
+    // Test the ancestor feerate transaction selection.
+    TestMemPoolEntryHelper entry;
+
+    const CAmount COINBASE_VALUE = txFirst[0]->vout[0].nValue;
+
+    // Test that a medium fee transaction will be selected after a higher fee
+    // rate package with a low fee rate parent.
+    CMutableTransaction tx;
+    tx.vin.resize(1);
+    tx.vin[0].scriptSig = CScript() << OP_1;
+    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
+    tx.vin[0].prevout.n = 0;
+    tx.vout.resize(1);
+        tx.vout[0].nValue = COINBASE_VALUE - 1000;
+    // This tx has a low fee: 1000 satoshis
+    Txid hashParentTx = tx.GetHash(); // save this txid for later use
+    const auto parent_tx{entry.Fee(1000).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx)};
+    AddToMempool(tx_mempool, parent_tx);
+
+    // This tx has a medium fee: 10000 satoshis
+    tx.vin[0].prevout.hash = txFirst[1]->GetHash();
+        tx.vout[0].nValue = COINBASE_VALUE - 10000;
+    Txid hashMediumFeeTx = tx.GetHash();
+    const auto medium_fee_tx{entry.Fee(10000).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx)};
+    AddToMempool(tx_mempool, medium_fee_tx);
+
+    // This tx has a high fee, but depends on the first transaction
+    tx.vin[0].prevout.hash = hashParentTx;
+        tx.vout[0].nValue = COINBASE_VALUE - 1000 - 50000; // 50k satoshi fee
+    Txid hashHighFeeTx = tx.GetHash();
+    const auto high_fee_tx{entry.Fee(50000).Time(Now<NodeSeconds>()).SpendsCoinbase(false).FromTx(tx)};
+    AddToMempool(tx_mempool, high_fee_tx);
+
+    std::unique_ptr<BlockTemplate> block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    CBlock block{block_template->getBlock()};
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 4U);
+    // The wait threshold is inclusive and compares total template fees.
+    const auto fees = block_template->getTxFees();
+    const CAmount total_fees = std::accumulate(fees.begin(), fees.end(), CAmount{0});
+    BOOST_CHECK(!empty_template->waitNext({.timeout = 0ms, .fee_threshold = total_fees + 1}));
+    BOOST_CHECK(empty_template->waitNext({.timeout = 0ms, .fee_threshold = total_fees}) != nullptr);
+    BOOST_CHECK(empty_template->waitNext({.timeout = 0ms, .fee_threshold = total_fees - 1}) != nullptr);
+    BOOST_CHECK(block.vtx[1]->GetHash() == hashParentTx);
+    BOOST_CHECK(block.vtx[2]->GetHash() == hashHighFeeTx);
+    BOOST_CHECK(block.vtx[3]->GetHash() == hashMediumFeeTx);
+
+    // Test the inclusion of package feerates in the block template and ensure they are sequential.
+    const auto block_package_feerates = BlockAssembler{m_node.chainman->ActiveChainstate(), &tx_mempool, options}.CreateNewBlock()->m_package_feerates;
+    BOOST_CHECK(block_package_feerates.size() == 2);
+
+    // parent_tx and high_fee_tx are added to the block as a package.
+    const auto combined_txs_fee = parent_tx.GetFee() + high_fee_tx.GetFee();
+    const auto combined_txs_size = parent_tx.GetTxSize() + high_fee_tx.GetTxSize();
+    FeeFrac package_feefrac{combined_txs_fee, combined_txs_size};
+    // The package should be added first.
+    BOOST_CHECK(block_package_feerates[0] == package_feefrac);
+
+    // The medium_fee_tx should be added next.
+    FeeFrac medium_tx_feefrac{medium_fee_tx.GetFee(), medium_fee_tx.GetTxSize()};
+    BOOST_CHECK(block_package_feerates[1] == medium_tx_feefrac);
+
+    // Test that a package below the block min tx fee doesn't get included
+    tx.vin[0].prevout.hash = hashHighFeeTx;
+        tx.vout[0].nValue = COINBASE_VALUE - 1000 - 50000; // 0 fee
+    Txid hashFreeTx = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).FromTx(tx));
+    size_t freeTxSize = ::GetSerializeSize(TX_WITH_WITNESS(tx));
+
+    // Calculate a fee on child transaction that will put the package just
+    // below the block min tx fee (assuming 1 child tx of the same size).
+    CAmount feeToUse = blockMinFeeRate.GetFee(2*freeTxSize) - 1;
+
+    tx.vin[0].prevout.hash = hashFreeTx;
+        tx.vout[0].nValue = COINBASE_VALUE - 1000 - 50000 - feeToUse;
+    Txid hashLowFeeTx = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(feeToUse).FromTx(tx));
+
+    // waitNext() should return nullptr because there is no better template
+    auto should_be_nullptr = block_template->waitNext({.timeout = MillisecondsDouble{0}, .fee_threshold = 1});
+    BOOST_REQUIRE(should_be_nullptr == nullptr);
+
+    block = block_template->getBlock();
+    // Verify that the free tx and the low fee tx didn't get selected
+    for (size_t i=0; i<block.vtx.size(); ++i) {
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashFreeTx);
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashLowFeeTx);
+    }
+
+    // Test that packages above the min relay fee do get included, even if one
+    // of the transactions is below the min relay fee
+    // Remove the low fee transaction and replace with a higher fee transaction
+    tx_mempool.removeRecursive(CTransaction(tx), MemPoolRemovalReason::REPLACED);
+    tx.vout[0].nValue -= 2; // Now we should be just over the min relay fee
+    hashLowFeeTx = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(feeToUse + 2).FromTx(tx));
+
+    // waitNext() should return if fees for the new template are at least 1 sat up
+    block_template = block_template->waitNext({.timeout = 0ms, .fee_threshold = 1});
+    BOOST_REQUIRE(block_template);
+    block = block_template->getBlock();
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 6U);
+    BOOST_CHECK(block.vtx[4]->GetHash() == hashFreeTx);
+    BOOST_CHECK(block.vtx[5]->GetHash() == hashLowFeeTx);
+
+    // Test that transaction selection properly updates ancestor fee
+    // calculations as ancestor transactions get included in a block.
+    // Add a 0-fee transaction that has 2 outputs.
+    tx.vin[0].prevout.hash = txFirst[2]->GetHash();
+    tx.vout.resize(2);
+        tx.vout[0].nValue = COINBASE_VALUE - 100000000;
+    tx.vout[1].nValue = 100000000; // 1BTC output
+    // Increase size to avoid rounding errors: when the feerate is extremely small (i.e. 1sat/kvB), evaluating the fee
+    // at smaller sizes gives us rounded values that are equal to each other, which means we incorrectly include
+    // hashFreeTx2 + hashLowFeeTx2.
+    BulkTransaction(tx, 4000);
+    Txid hashFreeTx2 = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).SpendsCoinbase(true).FromTx(tx));
+
+    // This tx can't be mined by itself
+    tx.vin[0].prevout.hash = hashFreeTx2;
+    tx.vout.resize(1);
+    feeToUse = blockMinFeeRate.GetFee(freeTxSize);
+        tx.vout[0].nValue = COINBASE_VALUE - 100000000 - feeToUse;
+    Txid hashLowFeeTx2 = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(feeToUse).SpendsCoinbase(false).FromTx(tx));
+    block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    block = block_template->getBlock();
+
+    // Verify that this tx isn't selected.
+    for (size_t i=0; i<block.vtx.size(); ++i) {
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashFreeTx2);
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashLowFeeTx2);
+    }
+
+    // This tx will be mineable, and should cause hashLowFeeTx2 to be selected
+    // as well.
+    tx.vin[0].prevout.n = 1;
+    tx.vout[0].nValue = 100000000 - 10000; // 10k satoshi fee
+    AddToMempool(tx_mempool, entry.Fee(10000).FromTx(tx));
+    block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    block = block_template->getBlock();
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 9U);
+    BOOST_CHECK(block.vtx[8]->GetHash() == hashLowFeeTx2);
+}
+
+std::vector<CTransactionRef> CreateBigSigOpsCluster(const CTransactionRef& first_tx)
+{
+    std::vector<CTransactionRef> ret;
+
+    CMutableTransaction tx;
+    // block sigops > limit: 1000 CHECKMULTISIG + 1
+    tx.vin.resize(1);
+    // NOTE: OP_NOP is used to force 20 SigOps for the CHECKMULTISIG
+    tx.vin[0].scriptSig = CScript() << OP_0 << OP_0 << OP_CHECKSIG << OP_1;
+    tx.vin[0].prevout.hash = first_tx->GetHash();
+    tx.vin[0].prevout.n = 0;
+    tx.vout.resize(50);
+    for (auto &out : tx.vout) {
+        out.nValue = first_tx->vout[0].nValue / 50;
+        out.scriptPubKey = CScript() << OP_1;
+    }
+
+    tx.vout[0].nValue -= CENT;
+    CTransactionRef parent_tx = MakeTransactionRef(tx);
+    ret.push_back(parent_tx);
+    assert(GetLegacySigOpCount(*parent_tx) == 1);
+
+    // Tx1 has 1 sigops, 1 input, 50 outputs.
+    // Tx2-51 has 400 sigops: 1 input, 20 CHECKMULTISIG outputs
+    // Total: 1000 CHECKMULTISIG + 1
+    for (unsigned int i = 0; i < 50; ++i) {
+        auto tx2 = tx;
+        tx2.vin.resize(1);
+        tx2.vin[0].prevout.hash = parent_tx->GetHash();
+        tx2.vin[0].prevout.n = i;
+        tx2.vin[0].scriptSig = CScript() << OP_1;
+        tx2.vout.resize(20);
+        tx2.vout[0].nValue = parent_tx->vout[i].nValue - CENT;
+        for (auto &out : tx2.vout) {
+            out.nValue = 0;
+            out.scriptPubKey = CScript() << OP_0 << OP_0 << OP_0 << OP_NOP << OP_CHECKMULTISIG << OP_1;
+        }
+        ret.push_back(MakeTransactionRef(tx2));
+    }
+    return ret;
+}
+
+void MinerTestingSetup::TestSigOpsAdjustedWeightChunkLimit(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst)
+{
+    auto mining = MakeMining();
+    auto& pool = MakeMempool();
+    LOCK(pool.cs);
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{txFirst[0]->GetHash(), 0}, CScript() << OP_1);
+    tx.vout.resize(50);
+    for (auto& output : tx.vout) {
+        output.nValue = (txFirst[0]->vout[0].nValue - CENT) / 50;
+        output.scriptPubKey = CScript() << OP_CHECKMULTISIG;
+    }
+    const CAmount fee = txFirst[0]->vout[0].nValue - 50 * tx.vout[0].nValue;
+    TestMemPoolEntryHelper entry;
+    const auto sigops = GetLegacySigOpCount(CTransaction{tx}) * WITNESS_SCALE_FACTOR;
+    const auto candidate = entry.Fee(fee).SpendsCoinbase(true).SigOpsCost(sigops).FromTx(tx);
+    BOOST_REQUIRE(candidate.GetAdjustedWeight() > candidate.GetTxWeight());
+    BOOST_REQUIRE(candidate.GetSigOpCost() < MAX_BLOCK_SIGOPS_COST);
+    AddToMempool(pool, candidate);
+    BlockAssembler::Options options;
+    options.coinbase_output_script = scriptPubKey;
+    options.nBlockMaxWeight = DEFAULT_BLOCK_RESERVED_WEIGHT + candidate.GetTxWeight() + 1;
+    const auto block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    const auto block = block_template->getBlock();
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 2U);
+    BOOST_CHECK(block.vtx[1]->GetHash() == tx.GetHash());
+}
+
+void MinerTestingSetup::TestBasicMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst, int baseheight)
+{
+    Txid hash;
+    CMutableTransaction tx;
+    TestMemPoolEntryHelper entry;
+    entry.nFee = 11;
+    entry.nHeight = 11;
+
+    BOOST_REQUIRE(!txFirst.empty());
+    const CAmount BLOCKSUBSIDY = txFirst[0]->vout[0].nValue;
+    const CAmount LOWFEE = CENT;
+    const CAmount HIGHFEE = COIN;
+    const CAmount HIGHERFEE = 4 * COIN;
+
+    auto mining{MakeMining()};
+    BOOST_REQUIRE(mining);
+
+    BlockAssembler::Options options;
+    options.coinbase_output_script = scriptPubKey;
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // Just to make sure we can still make simple blocks
+        auto block_template{mining->createNewBlock(options)};
+        BOOST_REQUIRE(block_template);
+        CBlock block{block_template->getBlock()};
+
+        auto txs = CreateBigSigOpsCluster(txFirst[0]);
+
+        int64_t legacy_sigops = 0;
+        for (auto& t : txs) {
+            // If we don't set the number of sigops in the CTxMemPoolEntry,
+            // template creation fails during sanity checks.
+            AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(t));
+            legacy_sigops += GetLegacySigOpCount(*t);
+            BOOST_CHECK(tx_mempool.GetIter(t->GetHash()).has_value());
+        }
+        assert(tx_mempool.mapTx.size() == 51);
+        assert(legacy_sigops == 20001);
+        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options), std::runtime_error, HasReason("bad-blk-sigops"));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // Check that the mempool is empty.
+        assert(tx_mempool.mapTx.empty());
+
+        // Just to make sure we can still make simple blocks
+        auto block_template{mining->createNewBlock(options)};
+        BOOST_REQUIRE(block_template);
+        CBlock block{block_template->getBlock()};
+
+        auto txs = CreateBigSigOpsCluster(txFirst[0]);
+
+        int64_t legacy_sigops = 0;
+        for (auto& t : txs) {
+            AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).SigOpsCost(GetLegacySigOpCount(*t)*WITNESS_SCALE_FACTOR).FromTx(t));
+            legacy_sigops += GetLegacySigOpCount(*t);
+            BOOST_CHECK(tx_mempool.GetIter(t->GetHash()).has_value());
+        }
+        assert(tx_mempool.mapTx.size() == 51);
+        assert(legacy_sigops == 20001);
+
+        BOOST_REQUIRE(mining->createNewBlock(options));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // block size > limit
+        tx.vin.resize(1);
+        tx.vout.resize(1);
+        tx.vout[0].nValue = BLOCKSUBSIDY;
+        // 36 * (520char + DROP) + OP_1 = 18757 bytes
+        std::vector<unsigned char> vchData(520);
+        for (unsigned int i = 0; i < 18; ++i) {
+            tx.vin[0].scriptSig << vchData << OP_DROP;
+            tx.vout[0].scriptPubKey << vchData << OP_DROP;
+        }
+        tx.vin[0].scriptSig << OP_1;
+        tx.vout[0].scriptPubKey << OP_1;
+        tx.vin[0].prevout.hash = txFirst[0]->GetHash();
+        tx.vin[0].prevout.n = 0;
+        tx.vout[0].nValue = BLOCKSUBSIDY;
+        for (unsigned int i = 0; i < 63; ++i) {
+            tx.vout[0].nValue -= LOWFEE;
+            hash = tx.GetHash();
+            bool spendsCoinbase = i == 0; // only first tx spends coinbase
+            AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(spendsCoinbase).FromTx(tx));
+            BOOST_CHECK(tx_mempool.GetIter(hash).has_value());
+            tx.vin[0].prevout.hash = hash;
+        }
+        BOOST_REQUIRE(mining->createNewBlock(options));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // orphan in tx_mempool, template creation fails
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).FromTx(tx));
+        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options), std::runtime_error, HasReason("bad-txns-inputs-missingorspent"));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // child with higher feerate than parent
+        tx.vin[0].scriptSig = CScript() << OP_1;
+        tx.vin[0].prevout.hash = txFirst[1]->GetHash();
+        tx.vout[0].nValue = BLOCKSUBSIDY - HIGHFEE;
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(HIGHFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+        tx.vin[0].prevout.hash = hash;
+        tx.vin.resize(2);
+        tx.vin[1].scriptSig = CScript() << OP_1;
+        tx.vin[1].prevout.hash = txFirst[0]->GetHash();
+        tx.vin[1].prevout.n = 0;
+        tx.vout[0].nValue = tx.vout[0].nValue + BLOCKSUBSIDY - HIGHERFEE; // First txn output + fresh coinbase - new txn fee
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(HIGHERFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+        BOOST_REQUIRE(mining->createNewBlock(options));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // coinbase in tx_mempool, template creation fails
+        tx.vin.resize(1);
+        tx.vin[0].prevout.SetNull();
+        tx.vin[0].scriptSig = CScript() << OP_0 << OP_1;
+        tx.vout[0].nValue = 0;
+        hash = tx.GetHash();
+        // give it a fee so it'll get mined
+        AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(false).FromTx(tx));
+        // Should throw bad-cb-multiple
+        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options), std::runtime_error, HasReason("bad-cb-multiple"));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // double spend txn pair in tx_mempool, template creation fails
+        tx.vin[0].prevout.hash = txFirst[0]->GetHash();
+        tx.vin[0].scriptSig = CScript() << OP_1;
+        tx.vout[0].nValue = BLOCKSUBSIDY - HIGHFEE;
+        tx.vout[0].scriptPubKey = CScript() << OP_1;
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(HIGHFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+        tx.vout[0].scriptPubKey = CScript() << OP_2;
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(HIGHFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options), std::runtime_error, HasReason("bad-txns-inputs-missingorspent"));
+    }
+
+    {
+        CTxMemPool& tx_mempool{MakeMempool()};
+        LOCK(tx_mempool.cs);
+
+        // subsidy changing
+        int nHeight = m_node.chainman->ActiveChain().Height();
+        // Create an actual 209999-long block chain (without valid blocks).
+        while (m_node.chainman->ActiveChain().Tip()->nHeight < 209999) {
+            CBlockIndex* prev = m_node.chainman->ActiveChain().Tip();
+            CBlockIndex* next = new CBlockIndex();
+            next->phashBlock = new uint256(m_rng.rand256());
+            m_node.chainman->ActiveChainstate().CoinsTip().SetBestBlock(next->GetBlockHash());
+            next->pprev = prev;
+            next->nHeight = prev->nHeight + 1;
+            next->BuildSkip();
+            m_node.chainman->ActiveChain().SetTip(*next);
+        }
+        BOOST_REQUIRE(mining->createNewBlock(options));
+        // Extend to a 210000-long block chain.
+        while (m_node.chainman->ActiveChain().Tip()->nHeight < 210000) {
+            CBlockIndex* prev = m_node.chainman->ActiveChain().Tip();
+            CBlockIndex* next = new CBlockIndex();
+            next->phashBlock = new uint256(m_rng.rand256());
+            m_node.chainman->ActiveChainstate().CoinsTip().SetBestBlock(next->GetBlockHash());
+            next->pprev = prev;
+            next->nHeight = prev->nHeight + 1;
+            next->BuildSkip();
+            m_node.chainman->ActiveChain().SetTip(*next);
+        }
+        BOOST_REQUIRE(mining->createNewBlock(options));
+
+        // invalid p2sh txn in tx_mempool, template creation fails
+        tx.vin[0].prevout.hash = txFirst[0]->GetHash();
+        tx.vin[0].prevout.n = 0;
+        tx.vin[0].scriptSig = CScript() << OP_1;
+        tx.vout[0].nValue = BLOCKSUBSIDY - LOWFEE;
+        CScript script = CScript() << OP_0;
+        tx.vout[0].scriptPubKey = GetScriptForDestination(ScriptHash(script));
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+        tx.vin[0].prevout.hash = hash;
+        tx.vin[0].scriptSig = CScript() << std::vector<unsigned char>(script.begin(), script.end());
+        tx.vout[0].nValue -= LOWFEE;
+        hash = tx.GetHash();
+        AddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(false).FromTx(tx));
+        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options), std::runtime_error, HasReason("block-script-verify-flag-failed"));
+
+        // Delete the dummy blocks again.
+        while (m_node.chainman->ActiveChain().Tip()->nHeight > nHeight) {
+            CBlockIndex* del = m_node.chainman->ActiveChain().Tip();
+            m_node.chainman->ActiveChain().SetTip(*Assert(del->pprev));
+            m_node.chainman->ActiveChainstate().CoinsTip().SetBestBlock(del->pprev->GetBlockHash());
+            delete del->phashBlock;
+            delete del;
+        }
+    }
+
+    CTxMemPool& tx_mempool{MakeMempool()};
+    LOCK(tx_mempool.cs);
+
+    // non-final txs in mempool
+    SetMockTime(m_node.chainman->ActiveChain().Tip()->GetMedianTimePast() + 1);
+    const int flags{LOCKTIME_VERIFY_SEQUENCE};
+    // height map
+    std::vector<int> prevheights;
+    const bool csv_active = DeploymentActiveAfter(m_node.chainman->ActiveChain().Tip(), *m_node.chainman, Consensus::DEPLOYMENT_CSV);
+    CMutableTransaction rel_height_tx;
+    CMutableTransaction rel_time_tx;
+
+    // relative height locked
+    tx.version = 2;
+    tx.vin.resize(1);
+    prevheights.resize(1);
+    tx.vin[0].prevout.hash = txFirst[0]->GetHash(); // only 1 transaction
+    tx.vin[0].prevout.n = 0;
+    tx.vin[0].scriptSig = CScript() << OP_1;
+    tx.vin[0].nSequence = m_node.chainman->ActiveChain().Tip()->nHeight + 1; // txFirst[0] is the 2nd block
+    prevheights[0] = baseheight + 1;
+    tx.vout.resize(1);
+    tx.vout[0].nValue = txFirst[0]->vout[0].nValue - HIGHFEE;
+    tx.vout[0].scriptPubKey = CScript() << OP_1;
+    tx.nLockTime = 0;
+    rel_height_tx = tx;
+    hash = tx.GetHash();
+    if (!csv_active) {
+        AddToMempool(tx_mempool, entry.Fee(HIGHFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+    }
+    BOOST_CHECK(CheckFinalTxAtTip(*Assert(m_node.chainman->ActiveChain().Tip()), CTransaction{tx})); // Locktime passes
+    BOOST_CHECK(!TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks fail
+
+    {
+        CBlockIndex* active_chain_tip = m_node.chainman->ActiveChain().Tip();
+        BOOST_CHECK(SequenceLocks(CTransaction(tx), flags, prevheights, *CreateBlockIndex(active_chain_tip->nHeight + 2, active_chain_tip))); // Sequence locks pass on 2nd block
+    }
+
+    // relative time locked
+    tx.vin[0].prevout.hash = txFirst[1]->GetHash();
+    tx.vout[0].nValue = txFirst[1]->vout[0].nValue - HIGHFEE;
+    tx.vin[0].nSequence = CTxIn::SEQUENCE_LOCKTIME_TYPE_FLAG | (((m_node.chainman->ActiveChain().Tip()->GetMedianTimePast()+1-m_node.chainman->ActiveChain()[1]->GetMedianTimePast()) >> CTxIn::SEQUENCE_LOCKTIME_GRANULARITY) + 1); // txFirst[1] is the 3rd block
+    prevheights[0] = baseheight + 2;
+    rel_time_tx = tx;
+    hash = tx.GetHash();
+    if (!csv_active) {
+        AddToMempool(tx_mempool, entry.Time(Now<NodeSeconds>()).FromTx(tx));
+    }
+    BOOST_CHECK(CheckFinalTxAtTip(*Assert(m_node.chainman->ActiveChain().Tip()), CTransaction{tx})); // Locktime passes
+    BOOST_CHECK(!TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks fail
+
+    const int SEQUENCE_LOCK_TIME = 512; // Sequence locks pass 512 seconds later
+    for (int i = 0; i < CBlockIndex::nMedianTimeSpan; ++i)
+        m_node.chainman->ActiveChain().Tip()->GetAncestor(m_node.chainman->ActiveChain().Tip()->nHeight - i)->nTime += SEQUENCE_LOCK_TIME; // Trick the MedianTimePast
+    {
+        CBlockIndex* active_chain_tip = m_node.chainman->ActiveChain().Tip();
+        BOOST_CHECK(SequenceLocks(CTransaction(tx), flags, prevheights, *CreateBlockIndex(active_chain_tip->nHeight + 1, active_chain_tip)));
+    }
+
+    for (int i = 0; i < CBlockIndex::nMedianTimeSpan; ++i) {
+        CBlockIndex* ancestor{Assert(m_node.chainman->ActiveChain().Tip()->GetAncestor(m_node.chainman->ActiveChain().Tip()->nHeight - i))};
+        ancestor->nTime -= SEQUENCE_LOCK_TIME; // undo tricked MTP
+    }
+
+    // absolute height locked
+    tx.vin[0].prevout.hash = txFirst[2]->GetHash();
+    tx.vout[0].nValue = txFirst[2]->vout[0].nValue - HIGHFEE;
+    tx.vin[0].nSequence = CTxIn::MAX_SEQUENCE_NONFINAL;
+    prevheights[0] = baseheight + 3;
+    tx.nLockTime = m_node.chainman->ActiveChain().Tip()->nHeight + 1;
+    hash = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Time(Now<NodeSeconds>()).FromTx(tx));
+    BOOST_CHECK(!CheckFinalTxAtTip(*Assert(m_node.chainman->ActiveChain().Tip()), CTransaction{tx})); // Locktime fails
+    BOOST_CHECK(TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks pass
+    BOOST_CHECK(IsFinalTx(CTransaction(tx), m_node.chainman->ActiveChain().Tip()->nHeight + 2, m_node.chainman->ActiveChain().Tip()->GetMedianTimePast())); // Locktime passes on 2nd block
+
+    // ensure tx is final for a specific case where there is no locktime and block height is zero
+    tx.nLockTime = 0;
+    BOOST_CHECK(IsFinalTx(CTransaction(tx), /*nBlockHeight=*/0, m_node.chainman->ActiveChain().Tip()->GetMedianTimePast()));
+
+    // absolute time locked
+    tx.vin[0].prevout.hash = txFirst[3]->GetHash();
+    tx.vout[0].nValue = txFirst[3]->vout[0].nValue - HIGHFEE;
+    tx.nLockTime = m_node.chainman->ActiveChain().Tip()->GetMedianTimePast();
+    prevheights.resize(1);
+    prevheights[0] = baseheight + 4;
+    hash = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Time(Now<NodeSeconds>()).FromTx(tx));
+    BOOST_CHECK(!CheckFinalTxAtTip(*Assert(m_node.chainman->ActiveChain().Tip()), CTransaction{tx})); // Locktime fails
+    BOOST_CHECK(TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks pass
+    BOOST_CHECK(IsFinalTx(CTransaction(tx), m_node.chainman->ActiveChain().Tip()->nHeight + 2, m_node.chainman->ActiveChain().Tip()->GetMedianTimePast() + 1)); // Locktime passes 1 second later
+
+    // mempool-dependent transactions (not added)
+    tx.vin[0].prevout.hash = hash;
+    prevheights[0] = m_node.chainman->ActiveChain().Tip()->nHeight + 1;
+    tx.nLockTime = 0;
+    tx.vin[0].nSequence = 0;
+    BOOST_CHECK(CheckFinalTxAtTip(*Assert(m_node.chainman->ActiveChain().Tip()), CTransaction{tx})); // Locktime passes
+    BOOST_CHECK(TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks pass
+    tx.vin[0].nSequence = 1;
+    BOOST_CHECK(!TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks fail
+    tx.vin[0].nSequence = CTxIn::SEQUENCE_LOCKTIME_TYPE_FLAG;
+    BOOST_CHECK(TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks pass
+    tx.vin[0].nSequence = CTxIn::SEQUENCE_LOCKTIME_TYPE_FLAG | 1;
+    BOOST_CHECK(!TestSequenceLocks(CTransaction{tx}, tx_mempool)); // Sequence locks fail
+
+    auto block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+
+    // None of the of the absolute height/time locked tx should have made
+    // it into the template because we still check IsFinalTx in CreateNewBlock,
+    // but relative locked txs will if inconsistently added to mempool.
+    // For now these will still generate a valid template until BIP68 soft fork
+    CBlock block{block_template->getBlock()};
+    BOOST_CHECK_EQUAL(block.vtx.size(), csv_active ? 1U : 3U);
+    // However if we advance height by 1 and time by SEQUENCE_LOCK_TIME, all of them should be mined
+    for (int i = 0; i < CBlockIndex::nMedianTimeSpan; ++i) {
+        CBlockIndex* ancestor{Assert(m_node.chainman->ActiveChain().Tip()->GetAncestor(m_node.chainman->ActiveChain().Tip()->nHeight - i))};
+        ancestor->nTime += SEQUENCE_LOCK_TIME; // Trick the MedianTimePast
+    }
+    m_node.chainman->ActiveChain().Tip()->nHeight++;
+    SetMockTime(m_node.chainman->ActiveChain().Tip()->GetMedianTimePast() + 1);
+
+    block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    block = block_template->getBlock();
+    BOOST_CHECK_EQUAL(block.vtx.size(), csv_active ? 3U : 5U);
+}
+
+void MinerTestingSetup::TestPrioritisedMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst)
+{
+    auto mining{MakeMining()};
+    BOOST_REQUIRE(mining);
+
+    BlockAssembler::Options options;
+    options.coinbase_output_script = scriptPubKey;
+
+    CTxMemPool& tx_mempool{MakeMempool()};
+    LOCK(tx_mempool.cs);
+
+    TestMemPoolEntryHelper entry;
+
+    const CAmount COINBASE_VALUE = txFirst[0]->vout[0].nValue;
+
+    // Test that a tx below min fee but prioritised is included
+    CMutableTransaction tx;
+    tx.vin.resize(1);
+    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
+    tx.vin[0].prevout.n = 0;
+    tx.vin[0].scriptSig = CScript() << OP_1;
+    tx.vout.resize(1);
+    tx.vout[0].nValue = COINBASE_VALUE; // 0 fee
+    Txid hashFreePrioritisedTx = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+    tx_mempool.PrioritiseTransaction(hashFreePrioritisedTx, 5 * COIN);
+
+    tx.vin[0].prevout.hash = txFirst[1]->GetHash();
+    tx.vin[0].prevout.n = 0;
+    tx.vout[0].nValue = COINBASE_VALUE - 1000;
+    // This tx has a low fee: 1000 satoshis
+    Txid hashParentTx = tx.GetHash(); // save this txid for later use
+    AddToMempool(tx_mempool, entry.Fee(1000).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+
+    // This tx has a medium fee: 10000 satoshis
+    tx.vin[0].prevout.hash = txFirst[2]->GetHash();
+    tx.vout[0].nValue = COINBASE_VALUE - 10000;
+    Txid hashMediumFeeTx = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(10000).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
+    tx_mempool.PrioritiseTransaction(hashMediumFeeTx, -5 * COIN);
+
+    // This tx also has a low fee, but is prioritised
+    tx.vin[0].prevout.hash = hashParentTx;
+    tx.vout[0].nValue = COINBASE_VALUE - 1000 - 1000; // 1000 satoshi fee
+    Txid hashPrioritsedChild = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(1000).Time(Now<NodeSeconds>()).SpendsCoinbase(false).FromTx(tx));
+    tx_mempool.PrioritiseTransaction(hashPrioritsedChild, 2 * COIN);
+
+    // Test that transaction selection properly updates ancestor fee calculations as prioritised
+    // parents get included in a block. Create a transaction with two prioritised ancestors, each
+    // included by itself: FreeParent <- FreeChild <- FreeGrandchild.
+    // When FreeParent is added, a modified entry will be created for FreeChild + FreeGrandchild
+    // FreeParent's prioritisation should not be included in that entry.
+    // When FreeChild is included, FreeChild's prioritisation should also not be included.
+    tx.vin[0].prevout.hash = txFirst[3]->GetHash();
+    tx.vout[0].nValue = COINBASE_VALUE; // 0 fee
+    Txid hashFreeParent = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).SpendsCoinbase(true).FromTx(tx));
+    tx_mempool.PrioritiseTransaction(hashFreeParent, 10 * COIN);
+
+    tx.vin[0].prevout.hash = hashFreeParent;
+    tx.vout[0].nValue = COINBASE_VALUE; // 0 fee
+    Txid hashFreeChild = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).SpendsCoinbase(false).FromTx(tx));
+    tx_mempool.PrioritiseTransaction(hashFreeChild, 1 * COIN);
+
+    tx.vin[0].prevout.hash = hashFreeChild;
+    tx.vout[0].nValue = COINBASE_VALUE; // 0 fee
+    Txid hashFreeGrandchild = tx.GetHash();
+    AddToMempool(tx_mempool, entry.Fee(0).SpendsCoinbase(false).FromTx(tx));
+
+    auto block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    CBlock block{block_template->getBlock()};
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 6U);
+    BOOST_CHECK(block.vtx[1]->GetHash() == hashFreeParent);
+    BOOST_CHECK(block.vtx[2]->GetHash() == hashFreePrioritisedTx);
+    BOOST_CHECK(block.vtx[3]->GetHash() == hashParentTx);
+    BOOST_CHECK(block.vtx[4]->GetHash() == hashPrioritsedChild);
+    BOOST_CHECK(block.vtx[5]->GetHash() == hashFreeChild);
+    for (size_t i=0; i<block.vtx.size(); ++i) {
+        // The FreeParent and FreeChild's prioritisations should not impact the child.
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashFreeGrandchild);
+        // De-prioritised transaction should not be included.
+        BOOST_CHECK(block.vtx[i]->GetHash() != hashMediumFeeTx);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(modified_template_rechecks_coinbase)
+{
+    auto mining = MakeMining();
+    auto block_template = mining->createNewBlock({});
+    BOOST_REQUIRE(block_template);
+    CBlock block = block_template->getBlock();
+    // Simulate a previously validated template, then supply an invalid coinbase.
+    block.fChecked = true;
+    block.m_checked_merkle_root = true;
+    block.m_checked_witness_commitment = true;
+    CMutableTransaction coinbase{*block.vtx[0]};
+    coinbase.vout[0].nValue = -1;
+    node::AddMerkleRootAndCoinbase(block, MakeTransactionRef(coinbase), block.nVersion, block.nTime, block.nNonce);
+    BOOST_CHECK(!block.fChecked);
+    BOOST_CHECK(!block.m_checked_merkle_root);
+    BOOST_CHECK(!block.m_checked_witness_commitment);
+    std::string reason, debug;
+    BOOST_CHECK(!mining->checkBlock(block, {.check_pow = false}, reason, debug));
+    BOOST_CHECK_EQUAL(reason, "bad-txns-vout-negative");
+
+    // Also exercise insertion into an empty template and an ordinary valid coinbase.
+    block.vtx.clear();
+    node::AddMerkleRootAndCoinbase(block, block_template->getBlock().vtx[0], block.nVersion, block.nTime, block.nNonce);
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 1U);
+    BOOST_CHECK(mining->checkBlock(block, {.check_pow = false}, reason, debug));
+}
+
+BOOST_AUTO_TEST_CASE(empty_template_fee_threshold)
+{
+    const int64_t tip_time = WITH_LOCK(
+        cs_main,
+        return Assert(m_node.chainman)->ActiveChain().Tip()->GetBlockTime());
+
+    SetMockTime(tip_time + 1);
+
+    auto mining{MakeMining()};
+    auto block_template{mining->createNewBlock()};
+    BOOST_REQUIRE(block_template);
+    BOOST_CHECK_EQUAL(block_template->getBlock().vtx.size(), 1U);
+    BOOST_CHECK(!block_template->waitNext({.timeout = 0ms, .fee_threshold = 1}));
+    auto same{block_template->waitNext({.timeout = 0ms, .fee_threshold = 0})};
+    BOOST_CHECK(same != nullptr);
+
+    // Exactly 20 minutes: the stale-tip exception
+    // must not yet apply.
+    SetMockTime(tip_time + 20 * 60);
+
+    BOOST_CHECK(!block_template->waitNext(
+        {.timeout = 0ms, .fee_threshold = 1}));
+
+    // After 20 minutes: testnet intentionally refreshes
+    // the template regardless of fee improvement.
+    SetMockTime(tip_time + 20 * 60 + 1);
+
+    auto refreshed = block_template->waitNext(
+        {.timeout = 0ms, .fee_threshold = 1});
+
+    BOOST_REQUIRE(refreshed);
+
+    BOOST_CHECK(
+        refreshed->getBlockHeader().hashPrevBlock ==
+        block_template->getBlockHeader().hashPrevBlock);
+
+    BOOST_CHECK_EQUAL(refreshed->getBlock().vtx.size(), 1U);
+
+    SetMockTime(0);
+
+    BOOST_TEST_MESSAGE(
+        "PASS: Testnet stale-tip refresh boundary verified.");
+}
+
+BOOST_AUTO_TEST_CASE(mining_option_validation)
+{
+    auto mining{MakeMining()};
+    m_node.args->ForceSetArg("-blockreservedweight", "12000");
+    BOOST_REQUIRE(mining->createNewBlock());
+    BOOST_CHECK_EQUAL(*BlockAssembler::m_last_block_weight, 12000);
+    BOOST_REQUIRE(mining->createNewBlock({.block_reserved_weight = 4000}));
+    BOOST_CHECK_EQUAL(*BlockAssembler::m_last_block_weight, 4000);
+    for (size_t weight : {size_t{0}, size_t{MINIMUM_BLOCK_RESERVED_WEIGHT - 1}, size_t{MAX_BLOCK_WEIGHT + 1}}) {
+        BOOST_CHECK_THROW(mining->createNewBlock({.block_reserved_weight = weight}), std::runtime_error);
+    }
+    BOOST_CHECK_THROW(mining->createNewBlock({.coinbase_output_max_additional_sigops = MAX_BLOCK_SIGOPS_COST + 1}), std::runtime_error);
+    m_node.args->ForceSetArg("-blockmaxweight", "11999");
+    BOOST_CHECK_THROW(mining->createNewBlock(), std::runtime_error);
+    m_node.args->ForceSetArg("-blockmaxweight", "12000");
+    BOOST_REQUIRE(mining->createNewBlock());
+    m_node.args->ForceSetArg("-blockmaxweight", util::ToString(MAX_BLOCK_WEIGHT + 1));
+    BOOST_CHECK_THROW(mining->createNewBlock(), std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(mining_wait_interruption)
+{
+    auto mining{MakeMining()};
+    auto block_template{mining->createNewBlock()};
+    BOOST_REQUIRE(block_template);
+    // A queued interrupt is consumed once; duplicates coalesce.
+    block_template->interruptWait();
+    block_template->interruptWait();
+    BOOST_CHECK(!block_template->waitNext({.timeout = 0ms, .fee_threshold = 0}));
+    BOOST_CHECK(block_template->waitNext({.timeout = 0ms, .fee_threshold = 0}) != nullptr);
+
+    // A pending long wait is woken promptly, and later waits still work.
+    auto wait = std::async(std::launch::async, [&] { return block_template->waitNext({.timeout = 30s}); });
+    const auto before = wait.wait_for(20ms);
+    block_template->interruptWait();
+    const auto interrupted = wait.wait_for(5s);
+    BOOST_CHECK(before == std::future_status::timeout);
+    BOOST_CHECK(interrupted == std::future_status::ready);
+    BOOST_CHECK(!wait.get());
+    BOOST_CHECK(block_template->waitNext({.timeout = 0ms, .fee_threshold = 0}) != nullptr);
+
+    // If a new tip and an interruption are both ready, consume interruption
+    // first. The following wait must still return the new tip's template.
+    block_template->interruptWait();
+    BOOST_CHECK(!MineBlock(m_node, BlockAssembler::Options{}).IsNull());
+    BOOST_CHECK(!block_template->waitNext({.timeout = 0ms}));
+    auto next_tip = block_template->waitNext({.timeout = 0ms});
+    BOOST_REQUIRE(next_tip);
+    BOOST_CHECK(next_tip->getBlockHeader().hashPrevBlock != block_template->getBlockHeader().hashPrevBlock);
+
+    // Node shutdown also terminates waits.
+    BOOST_REQUIRE((*m_node.shutdown_signal)());
+    WITH_LOCK(m_node.notifications->m_tip_block_mutex, m_node.notifications->m_tip_block_cv.notify_all());
+    BOOST_CHECK(!block_template->waitNext({.timeout = 0ms}));
+    BOOST_REQUIRE(m_node.shutdown_signal->reset());
+}
+
+BOOST_AUTO_TEST_CASE(mining_startup_readiness)
+{
+    // External clients must not obtain an interface before state is published.
+    // This synchronization object survives replacement of chainstate/notifications.
+    auto wait = std::async(std::launch::async, [&] { return interfaces::MakeMining(m_node); });
+    const auto before = wait.wait_for(20ms);
+    {
+        LOCK(m_node.mining_mutex);
+        m_node.mining_ready = true;
+        m_node.mining_cv.notify_all();
+    }
+    auto mining = wait.get();
+    BOOST_CHECK(before == std::future_status::timeout);
+    BOOST_REQUIRE(mining);
+    BOOST_CHECK(mining->getTip().has_value());
+    BOOST_CHECK(mining->createNewBlock() != nullptr);
+
+    // Shutdown before even allocating chainstate/notifications must also release callers.
+    node::NodeContext early;
+    util::SignalInterrupt interrupt;
+    early.shutdown_signal = &interrupt;
+    auto early_wait = std::async(std::launch::async, [&] { return interfaces::MakeMining(early); });
+    const auto early_before = early_wait.wait_for(20ms);
+    // Failed initialization reaches Interrupt without necessarily setting the
+    // shutdown signal. The stable stopping flag must handle that case too.
+    {
+        LOCK(early.mining_mutex);
+        early.mining_stopping = true;
+        early.mining_cv.notify_all();
+    }
+    const auto stopped = early_wait.wait_for(5s);
+    BOOST_CHECK(early_before == std::future_status::timeout);
+    BOOST_CHECK(stopped == std::future_status::ready);
+    BOOST_CHECK(!early_wait.get());
+}
 
 // NOTE: These tests rely on CreateNewBlock doing its own self-validation!
 BOOST_AUTO_TEST_CASE(CreateNewBlock_validity)
 {
-    CReserveKey reservekey(pwalletMain);
-    CBlockTemplate *pblocktemplate;
-    CTransaction tx;
-    CScript script;
-    uint256 hash;
+    const auto& consensus =
+        Assert(m_node.chainman)->GetParams().GetConsensus();
 
-    // Simple block creation, nothing special yet:
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
+    BOOST_REQUIRE(!consensus.nPowStartupBits.has_value());
+    BOOST_REQUIRE_EQUAL(consensus.nPowDAADamping, 4);
+
+    auto mining{MakeMining()};
+    BOOST_REQUIRE(mining);
+
+    // Note that by default, these tests run with size accounting enabled.
+    CScript scriptPubKey = CScript() << "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"_hex << OP_CHECKSIG;
+    BlockAssembler::Options options;
+    options.coinbase_output_script = scriptPubKey;
+
+    // Create and check a simple template
+    std::unique_ptr<BlockTemplate> block_template = mining->createNewBlock(options);
+    BOOST_REQUIRE(block_template);
+    {
+        CBlock block{block_template->getBlock()};
+        {
+            std::string reason;
+            std::string debug;
+            block.hashMerkleRoot = uint256::ZERO;
+            BOOST_REQUIRE(!mining->checkBlock(block, {.check_pow = false}, reason, debug));
+            BOOST_REQUIRE_EQUAL(reason, "bad-txnmrklroot");
+            BOOST_REQUIRE_EQUAL(debug, "hashMerkleRoot mismatch");
+        }
+
+        block.hashMerkleRoot = BlockMerkleRoot(block);
+
+        {
+            std::string reason;
+            std::string debug;
+            BOOST_REQUIRE(mining->checkBlock(block, {.check_pow = false}, reason, debug));
+            BOOST_REQUIRE_EQUAL(reason, "");
+            BOOST_REQUIRE_EQUAL(debug, "");
+        }
+
+        {
+            // A block template does not have proof-of-work, but it might pass
+            // verification by coincidence. Grind the nonce if needed:
+            const int next_height = WITH_LOCK(cs_main, return Assert(m_node.chainman)->ActiveChain().Tip()->nHeight + 1);
+            while (CheckProofOfWork(block, Assert(m_node.chainman)->GetParams().GetConsensus(), next_height)) {
+                block.nNonce++;
+            }
+
+            std::string reason;
+            std::string debug;
+            BOOST_REQUIRE(!mining->checkBlock(block, {.check_pow = true}, reason, debug));
+            BOOST_REQUIRE_EQUAL(reason, "high-hash");
+            BOOST_REQUIRE_EQUAL(debug, "proof of work failed");
+        }
+    }
 
     // We can't make transactions until we have inputs
-    // Therefore, load 100 blocks :)
-    std::vector<CTransaction*>txFirst;
-    for (unsigned int i = 0; i < sizeof(blockinfo)/sizeof(*blockinfo); ++i)
-    {
-        CBlock *pblock = &pblocktemplate->block; // pointer for convenience
-        pblock->nVersion = 1;
-        pblock->nTime = pindexBest->GetMedianTimePast()+1;
-        pblock->vtx[0].vin[0].scriptSig = CScript();
-        pblock->vtx[0].vin[0].scriptSig.push_back(blockinfo[i].extranonce);
-        pblock->vtx[0].vin[0].scriptSig.push_back(pindexBest->Vcoinh);
-        pblock->vtx[0].vout[0].scriptPubKey = CScript();
-        if (txFirst.size() < 2)
-            txFirst.push_back(new CTransaction(pblock->vtx[0]));
-        pblock->hashMerkleRoot = pblock->BuildMerkleTree();
-        pblock->nNonce = blockinfo[i].nonce;
-        CValidationState state;
-        BOOST_CHECK(ProcessBlock(state, NULL, pblock));
-        BOOST_CHECK(state.IsValid());
-        pblock->hashPrevBlock = pblock->GetHash();
+    // Therefore, load 110 blocks :)
+    static_assert(std::size(BLOCKINFO) == 110, "Should have 110 blocks to import");
+    int baseheight = 0;
+    std::vector<CTransactionRef> txFirst;
+    for (const auto& bi : BLOCKINFO) {
+        const int current_height{mining->getTip()->height};
+
+        /**
+         * Simple block creation, nothing special yet.
+         * If current_height is odd, block_template will have already been
+         * set at the end of the previous loop.
+         */
+        if (current_height % 2 == 0) {
+            block_template = mining->createNewBlock(options);
+            BOOST_REQUIRE(block_template);
+        }
+
+        CBlock block{block_template->getBlock()};
+        CMutableTransaction txCoinbase(*block.vtx[0]);
+        {
+            LOCK(cs_main);
+            block.nVersion = VERSIONBITS_TOP_BITS;
+            block.nTime = Assert(m_node.chainman)->ActiveChain().Tip()->GetMedianTimePast()+1;
+            txCoinbase.version = 1;
+            txCoinbase.vin[0].scriptSig = CScript{} << (current_height + 1) << bi.extranonce;
+            txCoinbase.vout.resize(1); // Ignore the (optional) segwit commitment added by CreateNewBlock (as the hardcoded nonces don't account for this)
+            txCoinbase.vin[0].scriptWitness.SetNull(); // No witness data without a commitment.
+            txCoinbase.vout[0].scriptPubKey = CScript();
+            block.vtx[0] = MakeTransactionRef(txCoinbase);
+            if (txFirst.size() == 0)
+                baseheight = current_height;
+            if (txFirst.size() < 4)
+                txFirst.push_back(block.vtx[0]);
+            block.hashMerkleRoot = BlockMerkleRoot(block);
+            block.nNonce = 0;
+            const int next_height = current_height + 1;
+            while (!CheckProofOfWork(block, Assert(m_node.chainman)->GetParams().GetConsensus(), next_height)) {
+                block.nNonce++;
+            }
+        }
+        std::shared_ptr<const CBlock> shared_pblock = std::make_shared<const CBlock>(block);
+        // Alternate calls between Chainman's ProcessNewBlock and submitSolution
+        // via the Mining interface. The former is used by net_processing as well
+        // as the submitblock RPC.
+        if (current_height % 2 == 0) {
+            BOOST_REQUIRE(Assert(m_node.chainman)->ProcessNewBlock(shared_pblock, /*force_processing=*/true, /*min_pow_checked=*/true, nullptr));
+        } else {
+            BOOST_REQUIRE(block_template->submitSolution(block.nVersion, block.nTime, block.nNonce, MakeTransactionRef(txCoinbase)));
+        }
+        {
+            LOCK(cs_main);
+            // The above calls don't guarantee the tip is actually updated, so
+            // we explicitly check this.
+            auto maybe_new_tip{Assert(m_node.chainman)->ActiveChain().Tip()};
+            BOOST_REQUIRE_EQUAL(maybe_new_tip->GetBlockHash(), block.GetHash());
+        }
+        if (current_height % 2 == 0) {
+            block_template = block_template->waitNext();
+            BOOST_REQUIRE(block_template);
+        } else {
+            // This just adds coverage
+            mining->waitTipChanged(block.hashPrevBlock);
+        }
     }
-    delete pblocktemplate;
 
-    // Just to make sure we can still make simple blocks
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
+    LOCK(cs_main);
 
-    // block sigops > limit: 1000 CHECKMULTISIG + 1
-    tx.vin.resize(1);
-    // NOTE: OP_NOP is used to force 20 SigOps for the CHECKMULTISIG
-    tx.vin[0].scriptSig = CScript() << OP_0 << OP_0 << OP_0 << OP_NOP << OP_CHECKMULTISIG << OP_1;
-    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
-    tx.vin[0].prevout.n = 0;
-    tx.vout.resize(1);
-    tx.vout[0].nValue = 5000000000LL;
-    for (unsigned int i = 0; i < 1001; ++i)
-    {
-        tx.vout[0].nValue -= 1000000;
-        hash = tx.GetHash();
-        mempool.addUnchecked(hash, tx);
-        tx.vin[0].prevout.hash = hash;
-    }
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
+    TestSigOpsAdjustedWeightChunkLimit(scriptPubKey, txFirst);
+    TestBasicMining(scriptPubKey, txFirst, baseheight);
 
-    // block size > limit
-    tx.vin[0].scriptSig = CScript();
-    // 18 * (520char + DROP) + OP_1 = 9433 bytes
-    std::vector<unsigned char> vchData(520);
-    for (unsigned int i = 0; i < 18; ++i)
-        tx.vin[0].scriptSig << vchData << OP_DROP;
-    tx.vin[0].scriptSig << OP_1;
-    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
-    tx.vout[0].nValue = 5000000000LL;
-    for (unsigned int i = 0; i < 128; ++i)
-    {
-        tx.vout[0].nValue -= 10000000;
-        hash = tx.GetHash();
-        mempool.addUnchecked(hash, tx);
-        tx.vin[0].prevout.hash = hash;
-    }
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
+    m_node.chainman->ActiveChain().Tip()->nHeight--;
+    SetMockTime(0);
 
-    // orphan in mempool
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
+    TestPackageSelection(scriptPubKey, txFirst);
 
-    // child with higher priority than parent
-    tx.vin[0].scriptSig = CScript() << OP_1;
-    tx.vin[0].prevout.hash = txFirst[1]->GetHash();
-    tx.vout[0].nValue = 4900000000LL;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    tx.vin[0].prevout.hash = hash;
-    tx.vin.resize(2);
-    tx.vin[1].scriptSig = CScript() << OP_1;
-    tx.vin[1].prevout.hash = txFirst[0]->GetHash();
-    tx.vin[1].prevout.n = 0;
-    tx.vout[0].nValue = 5900000000LL;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
+    m_node.chainman->ActiveChain().Tip()->nHeight--;
+    SetMockTime(0);
 
-    // coinbase in mempool
-    tx.vin.resize(1);
-    tx.vin[0].prevout.SetNull();
-    tx.vin[0].scriptSig = CScript() << OP_0 << OP_1;
-    tx.vout[0].nValue = 0;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
-
-    // invalid (pre-p2sh) txn in mempool
-    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
-    tx.vin[0].prevout.n = 0;
-    tx.vin[0].scriptSig = CScript() << OP_1;
-    tx.vout[0].nValue = 4900000000LL;
-    script = CScript() << OP_0;
-    tx.vout[0].scriptPubKey.SetDestination(script.GetID());
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    tx.vin[0].prevout.hash = hash;
-    tx.vin[0].scriptSig = CScript() << (std::vector<unsigned char>)script;
-    tx.vout[0].nValue -= 1000000;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash,tx);
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
-
-    // double spend txn pair in mempool
-    tx.vin[0].prevout.hash = txFirst[0]->GetHash();
-    tx.vin[0].scriptSig = CScript() << OP_1;
-    tx.vout[0].nValue = 4900000000LL;
-    tx.vout[0].scriptPubKey = CScript() << OP_1;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    tx.vout[0].scriptPubKey = CScript() << OP_2;
-    hash = tx.GetHash();
-    mempool.addUnchecked(hash, tx);
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    mempool.clear();
-
-    // subsidy changing
-    int Vcoinh = pindexBest->Vcoinh;
-    pindexBest->Vcoinh = 209999;
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    pindexBest->Vcoinh = 210000;
-    BOOST_CHECK(pblocktemplate = CreateNewBlockWithKey(reservekey));
-    delete pblocktemplate;
-    pindexBest->Vcoinh = Vcoinh;
+    TestPrioritisedMining(scriptPubKey, txFirst);
 }
 
-BOOST_AUTO_TEST_CASE(sha256transform_equality)
+
+// Test the production startup difficulty without grinding
+// a production-difficulty block in the ordinary unit suite.
+BOOST_FIXTURE_TEST_CASE(active_mainnet_template_target,
+                        MainnetMinerTestingSetup)
 {
-    unsigned int pSHA256InitState[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    const auto& consensus =
+        Assert(m_node.chainman)->GetParams().GetConsensus();
 
+    BOOST_REQUIRE_EQUAL(
+        consensus.nPowStartupBits.value_or(0),
+        0x1e036ab8U);
 
-    // unsigned char pstate[32];
-    unsigned char pinput[64];
+    BOOST_REQUIRE_EQUAL(consensus.nPowDAADamping, 2);
+    BOOST_REQUIRE_EQUAL(consensus.nPowMaxAdjustDown, 64);
 
-    int i;
+    auto mining = interfaces::MakeMining(
+        m_node, /*wait_loaded=*/false);
 
-    for (i = 0; i < 32; i++) {
-        pinput[i] = i;
-        pinput[i+32] = 0;
-    }
+    BOOST_REQUIRE(mining);
 
-    uint256 hash;
+    const auto tip = mining->getTip();
 
-    SHA256Transform(&hash, pinput, pSHA256InitState);
+    BOOST_REQUIRE(tip.has_value());
+    BOOST_REQUIRE_EQUAL(tip->height, 0);
 
-    BOOST_TEST_MESSAGE(hash.GetHex());
+    auto block_template = mining->createNewBlock();
 
-    uint256 hash_reference("0x2df5e1c65ef9f8cde240d23cae2ec036d31a15ec64bc68f64be242b1da6631f3");
+    BOOST_REQUIRE(block_template);
 
-    BOOST_CHECK(hash == hash_reference);
+    const auto block = block_template->getBlock();
+
+    BOOST_CHECK_EQUAL(block.nBits, 0x1e036ab8U);
+
+    std::string reason;
+    std::string debug;
+
+    BOOST_REQUIRE(mining->checkBlock(
+        block, {.check_pow = false}, reason, debug));
+
+    BOOST_CHECK(reason.empty());
+    BOOST_CHECK(debug.empty());
+
+    BOOST_CHECK(!consensus.fPowAllowMinDifficultyBlocks);
+
+    const int64_t tip_time = WITH_LOCK(
+        cs_main,
+        return Assert(m_node.chainman)->ActiveChain().Tip()->GetBlockTime());
+
+    SetMockTime(tip_time + 20 * 60 + 1);
+
+    BOOST_CHECK(!block_template->waitNext(
+        {.timeout = 0ms, .fee_threshold = 1}));
+
+    BOOST_CHECK(block_template->waitNext(
+        {.timeout = 0ms, .fee_threshold = 0}) != nullptr);
+
+    SetMockTime(0);
+
+    BOOST_TEST_MESSAGE(
+        "PASS: Active mainnet fee thresholds verified.");
+
+    BOOST_TEST_MESSAGE(
+        "PASS: Active mainnet mining template target verified.");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
-*/

@@ -1,142 +1,195 @@
-#include <boost/test/unit_test.hpp>
+// Copyright (c) 2012-present The Bitcoin Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <string>
+#include <key.h>
+
+#include <hash.h>
+#include <pq/pq_api.h>
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
+#include <streams.h>
+#include <test/util/setup_common.h>
+#include <uint256.h>
+#include <util/vector.h>
+
 #include <vector>
 
-#include "key.h"
-#include "base58.h"
-#include "uint256.h"
-#include "util.h"
+#include <boost/test/unit_test.hpp>
 
-using namespace std;
+BOOST_FIXTURE_TEST_SUITE(key_tests, BasicTestingSetup)
 
-/*static const string strSecret1     ("6uu5bsZLA2Lm6yCxgwxDxHyZmhYeqBMLQT83Fyq738YhYucQPQf");
-static const string strSecret2     ("6vZDRwYgTNidWzmKs9x8QzQGeWCqbdUtNRpEKZMaP67ZSn8XMjb");
-static const string strSecret1C    ("T6UsJv9hYpvDfM5noKYkB3vfeHxhyegkeWJ4y7qKeQJuyXMK11XX");
-static const string strSecret2C    ("T9PBs5kq9QrkBPxeGNWKitMi4XuFVr25jaXTnuopLVZxCUAJbixA");
-static const CBitcoinAddress addr1 ("LWaFezDtucfCA4xcVEfs3R3xfgGWjSwcZr");
-static const CBitcoinAddress addr2 ("LXwHM6mRd432EzLJYwuKQMPhTzrgr7ur9K");
-static const CBitcoinAddress addr1C("LZWK8h7C166niP6GmpUmiGrvn4oxPqQgFV");
-static const CBitcoinAddress addr2C("Lgb6tdqmdW3n5E12johSuEAqRMt4kAr7yu");
-
-
-static const string strAddressBad("LRjyUS2uuieEPkhZNdQz8hE5YycxVEqSXA");
-
-
-#ifdef KEY_TESTS_DUMPINFO
-void dumpKeyInfo(uint256 privkey)
+BOOST_AUTO_TEST_CASE(pq_key_sign_verify_roundtrip)
 {
-    CKey key;
-    key.resize(32);
-    memcpy(&secret[0], &privkey, 32);
-    vector<unsigned char> sec;
-    sec.resize(32);
-    memcpy(&sec[0], &secret[0], 32);
-    printf("  * secret (hex): %s\n", HexStr(sec).c_str());
+    CKey key1 = GenerateRandomKey(pq::SchemeId::FALCON_512);
+    CKey key2 = GenerateRandomKey(pq::SchemeId::FALCON_512);
 
-    for (int nCompressed=0; nCompressed<2; nCompressed++)
-    {
-        bool fCompressed = nCompressed == 1;
-        printf("  * %s:\n", fCompressed ? "compressed" : "uncompressed");
-        CBitcoinSecret bsecret;
-        bsecret.SetSecret(secret, fCompressed);
-        printf("    * secret (base58): %s\n", bsecret.ToString().c_str());
-        CKey key;
-        key.SetSecret(secret, fCompressed);
-        vector<unsigned char> vchPubKey = key.GetPubKey();
-        printf("    * pubkey (hex): %s\n", HexStr(vchPubKey).c_str());
-        printf("    * address (base58): %s\n", CBitcoinAddress(vchPubKey).ToString().c_str());
+    BOOST_CHECK(key1.IsValid());
+    BOOST_CHECK(key2.IsValid());
+
+    CPubKey pubkey1 = key1.GetPubKey();
+    CPubKey pubkey2 = key2.GetPubKey();
+
+    BOOST_CHECK(key1.VerifyPubKey(pubkey1));
+    BOOST_CHECK(!key1.VerifyPubKey(pubkey2));
+    BOOST_CHECK(key2.VerifyPubKey(pubkey2));
+    BOOST_CHECK(!key2.VerifyPubKey(pubkey1));
+
+    const uint256 hashMsg = Hash("virtualcoin pq key test");
+    std::vector<unsigned char> sig1;
+    std::vector<unsigned char> sig2;
+
+    BOOST_CHECK(key1.Sign(hashMsg, sig1));
+    BOOST_CHECK(key2.Sign(hashMsg, sig2));
+    BOOST_CHECK(pubkey1.Verify(hashMsg, sig1));
+    BOOST_CHECK(!pubkey1.Verify(hashMsg, sig2));
+    BOOST_CHECK(pubkey2.Verify(hashMsg, sig2));
+    BOOST_CHECK(!pubkey2.Verify(hashMsg, sig1));
+}
+
+BOOST_AUTO_TEST_CASE(pq_pubkey_serialize_roundtrip)
+{
+    CKey key = GenerateRandomKey(pq::SchemeId::FALCON_512);
+    CPubKey pubkey = key.GetPubKey();
+    BOOST_CHECK(pubkey.IsValid());
+
+    DataStream stream{};
+    stream << pubkey;
+    CPubKey pubkey2;
+    stream >> pubkey2;
+    BOOST_CHECK(pubkey == pubkey2);
+}
+
+BOOST_AUTO_TEST_CASE(pq_pubkey_invalid_length)
+{
+    const unsigned char prefix = pq::kFalcon512Info.prefix;
+    std::vector<unsigned char> wrong_len{prefix, 0x00};
+    CPubKey bad_pk(wrong_len);
+    BOOST_CHECK(!bad_pk.IsValid());
+}
+
+BOOST_AUTO_TEST_CASE(pq_pubkey_full_encoding)
+{
+    for (const auto* scheme : pq::kKnownSchemes) {
+        const CPubKey generated = GenerateRandomKey(scheme->id).GetPubKey();
+        BOOST_REQUIRE(generated.IsValid());
+        BOOST_CHECK(generated.IsFullyValid());
+        BOOST_CHECK(pq::IsValidPubKey(generated));
+        DataStream stream;
+        stream << generated;
+        CPubKey restored;
+        stream >> restored;
+        BOOST_CHECK(restored == generated);
+        BOOST_CHECK(restored.IsFullyValid());
+
+        const auto bytes = ToByteVector(generated);
+        for (const size_t length : {size_t{0}, size_t{1}, size_t{2}, bytes.size() - 1, bytes.size() + 1}) {
+            auto truncated = bytes;
+            truncated.resize(length);
+            BOOST_CHECK(!pq::IsValidPubKey(truncated));
+            BOOST_CHECK(!CPubKey(truncated).IsValid());
+            BOOST_CHECK(!CPubKey(truncated).IsFullyValid());
+        }
+        auto unknown = bytes;
+        unknown[0] = 0xff;
+        BOOST_CHECK(!pq::IsValidPubKey(unknown));
+        BOOST_CHECK(!CPubKey(unknown).IsFullyValid());
+
+        if (scheme->id != pq::SchemeId::FALCON_512 && scheme->id != pq::SchemeId::FALCON_1024) {
+            // ML-DSA's seed and packed 10-bit values have no excluded patterns.
+            for (const unsigned char fill : {0x00, 0xff, 0x55}) {
+                std::vector<unsigned char> packed(bytes.size(), fill);
+                packed[0] = scheme->prefix;
+                BOOST_CHECK(CPubKey(packed).IsFullyValid());
+            }
+        }
     }
 }
-#endif
 
-
-BOOST_AUTO_TEST_SUITE(key_tests)
-
-BOOST_AUTO_TEST_CASE(key_test1)
+BOOST_AUTO_TEST_CASE(falcon_pubkey_encoding_boundaries)
 {
-    CBitcoinSecret bsecret1, bsecret2, bsecret1C, bsecret2C, baddress1;
-    BOOST_CHECK( bsecret1.SetString (strSecret1));
-    BOOST_CHECK( bsecret2.SetString (strSecret2));
-    BOOST_CHECK( bsecret1C.SetString(strSecret1C));
-    BOOST_CHECK( bsecret2C.SetString(strSecret2C));
-    BOOST_CHECK(!baddress1.SetString(strAddressBad));
+    for (const auto* scheme : {&pq::kFalcon512Info, &pq::kFalcon1024Info}) {
+        const unsigned logn = scheme->id == pq::SchemeId::FALCON_512 ? 9 : 10;
+        std::vector<unsigned char> zero(scheme->pubkey_bytes + 1, 0);
+        zero[0] = scheme->prefix;
+        zero[1] = logn;
+        // Encoding validation is not proof of possession of a private key.
+        BOOST_REQUIRE(CPubKey(zero).IsFullyValid());
+        for (const unsigned char header : {0, 9, 10, 255}) {
+            if (header == logn) continue;
+            auto bad = zero;
+            bad[1] = header;
+            BOOST_CHECK(CPubKey(bad).IsValid());
+            BOOST_CHECK(!CPubKey(bad).IsFullyValid());
+        }
+        auto swapped = zero;
+        swapped[0] = scheme->id == pq::SchemeId::FALCON_512 ? pq::kFalcon1024Info.prefix : pq::kFalcon512Info.prefix;
+        BOOST_CHECK(!pq::IsValidPubKey(swapped));
 
-    CKey key1  = bsecret1.GetKey();
-    BOOST_CHECK(key1.IsCompressed() == false);
-    CKey key2  = bsecret2.GetKey();
-    BOOST_CHECK(key2.IsCompressed() == false);
-    CKey key1C = bsecret1C.GetKey();
-    BOOST_CHECK(key1C.IsCompressed() == true);
-    CKey key2C = bsecret2C.GetKey();
-    BOOST_CHECK(key1C.IsCompressed() == true);
+        // Check every packed position, including coefficients crossing bytes.
+        for (size_t index = 0; index < (size_t{1} << logn); ++index) {
+            for (const unsigned value : {12288U, 12289U, 16383U}) {
+                auto packed = zero;
+                for (unsigned bit = 0; bit < 14; ++bit) {
+                    const size_t offset = 16 + 14 * index + bit;
+                    packed.at(offset / 8) |= ((value >> (13 - bit)) & 1U) << (7 - offset % 8);
+                }
+                const CPubKey pubkey(packed);
+                BOOST_CHECK(pubkey.IsValid());
+                BOOST_CHECK_EQUAL(pubkey.IsFullyValid(), value < 12289);
+                BOOST_CHECK_EQUAL(pq::IsValidPubKey(packed), value < 12289);
+                DataStream stream;
+                stream << pubkey;
+                CPubKey restored;
+                stream >> restored;
+                BOOST_CHECK(restored == pubkey);
+            }
+        }
+    }
+}
 
-    CPubKey pubkey1  = key1. GetPubKey();
-    CPubKey pubkey2  = key2. GetPubKey();
-    CPubKey pubkey1C = key1C.GetPubKey();
-    CPubKey pubkey2C = key2C.GetPubKey();
-
-    BOOST_CHECK(addr1.Get()  == CTxDestination(pubkey1.GetID()));
-    BOOST_CHECK(addr2.Get()  == CTxDestination(pubkey2.GetID()));
-    BOOST_CHECK(addr1C.Get() == CTxDestination(pubkey1C.GetID()));
-    BOOST_CHECK(addr2C.Get() == CTxDestination(pubkey2C.GetID()));
-
-    for (int n=0; n<16; n++)
-    {
-        string strMsg = strprintf("Very secret message %i: 11", n);
-        uint256 hashMsg = Hash(strMsg.begin(), strMsg.end());
-
-        // normal signatures
-
-        vector<unsigned char> sign1, sign2, sign1C, sign2C;
-
-        BOOST_CHECK(key1.Sign (hashMsg, sign1));
-        BOOST_CHECK(key2.Sign (hashMsg, sign2));
-        BOOST_CHECK(key1C.Sign(hashMsg, sign1C));
-        BOOST_CHECK(key2C.Sign(hashMsg, sign2C));
-
-        BOOST_CHECK( pubkey1.Verify(hashMsg, sign1));
-        BOOST_CHECK(!pubkey1.Verify(hashMsg, sign2));
-        BOOST_CHECK( pubkey1.Verify(hashMsg, sign1C));
-        BOOST_CHECK(!pubkey1.Verify(hashMsg, sign2C));
-
-        BOOST_CHECK(!pubkey2.Verify(hashMsg, sign1));
-        BOOST_CHECK( pubkey2.Verify(hashMsg, sign2));
-        BOOST_CHECK(!pubkey2.Verify(hashMsg, sign1C));
-        BOOST_CHECK( pubkey2.Verify(hashMsg, sign2C));
-
-        BOOST_CHECK( pubkey1C.Verify(hashMsg, sign1));
-        BOOST_CHECK(!pubkey1C.Verify(hashMsg, sign2));
-        BOOST_CHECK( pubkey1C.Verify(hashMsg, sign1C));
-        BOOST_CHECK(!pubkey1C.Verify(hashMsg, sign2C));
-
-        BOOST_CHECK(!pubkey2C.Verify(hashMsg, sign1));
-        BOOST_CHECK( pubkey2C.Verify(hashMsg, sign2));
-        BOOST_CHECK(!pubkey2C.Verify(hashMsg, sign1C));
-        BOOST_CHECK( pubkey2C.Verify(hashMsg, sign2C));
-
-        // compact signatures (with key recovery)
-
-        vector<unsigned char> csign1, csign2, csign1C, csign2C;
-
-        BOOST_CHECK(key1.SignCompact (hashMsg, csign1));
-        BOOST_CHECK(key2.SignCompact (hashMsg, csign2));
-        BOOST_CHECK(key1C.SignCompact(hashMsg, csign1C));
-        BOOST_CHECK(key2C.SignCompact(hashMsg, csign2C));
-
-        CPubKey rkey1, rkey2, rkey1C, rkey2C;
-
-        BOOST_CHECK(rkey1.RecoverCompact (hashMsg, csign1));
-        BOOST_CHECK(rkey2.RecoverCompact (hashMsg, csign2));
-        BOOST_CHECK(rkey1C.RecoverCompact(hashMsg, csign1C));
-        BOOST_CHECK(rkey2C.RecoverCompact(hashMsg, csign2C));
-
-        BOOST_CHECK(rkey1  == pubkey1);
-        BOOST_CHECK(rkey2  == pubkey2);
-        BOOST_CHECK(rkey1C == pubkey1C);
-        BOOST_CHECK(rkey2C == pubkey2C);
+BOOST_AUTO_TEST_CASE(multisig_optional_malformed_pubkey)
+{
+    const CKey first = GenerateRandomKey(pq::SchemeId::FALCON_512);
+    const CKey second = GenerateRandomKey(pq::SchemeId::FALCON_512);
+    for (const auto* scheme : {&pq::kFalcon512Info, &pq::kFalcon1024Info}) {
+        for (const bool bad_header : {false, true}) {
+            std::vector<unsigned char> malformed(scheme->pubkey_bytes + 1, 0);
+            malformed[0] = scheme->prefix;
+            malformed[1] = bad_header ? 0 : scheme->id == pq::SchemeId::FALCON_512 ? 9 : 10;
+            if (!bad_header) {
+                malformed[2] = 0xc0;
+                malformed[3] = 0x04; // First 14-bit coefficient is 12289.
+            }
+            BOOST_REQUIRE(CPubKey(malformed).IsValid());
+            BOOST_REQUIRE(!CPubKey(malformed).IsFullyValid());
+            for (const bool strict : {false, true}) {
+                for (const bool required : {false, true}) {
+                    // CHECKMULTISIG visits the last key first, so the malformed
+                    // optional key is actually examined before matching the others.
+                    const CScript script = CScript{} << (required ? OP_3 : OP_2)
+                        << ToByteVector(first.GetPubKey()) << ToByteVector(second.GetPubKey())
+                        << malformed << OP_3 << OP_CHECKMULTISIG;
+                    CMutableTransaction tx;
+                    tx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+                    tx.vout.emplace_back(1, CScript{} << OP_TRUE);
+                    const uint256 hash = SignatureHash(script, tx, 0, SIGHASH_ALL, 0, SigVersion::BASE);
+                    std::vector<unsigned char> sig1, sig2;
+                    BOOST_REQUIRE(first.Sign(hash, sig1));
+                    BOOST_REQUIRE(second.Sign(hash, sig2));
+                    sig1.push_back(SIGHASH_ALL);
+                    sig2.push_back(SIGHASH_ALL);
+                    CScript input = CScript{} << OP_0 << sig1 << sig2;
+                    if (required) input << OP_0;
+                    ScriptError error;
+                    const unsigned flags = strict ? SCRIPT_VERIFY_PQ_STRICT : SCRIPT_VERIFY_NONE;
+                    const MutableTransactionSignatureChecker checker(&tx, 0, 0, MissingDataBehavior::FAIL, !strict);
+                    BOOST_CHECK_EQUAL(VerifyScript(input, script, nullptr, flags, checker, &error), !required);
+                    BOOST_CHECK(error == (required ? SCRIPT_ERR_EVAL_FALSE : SCRIPT_ERR_OK));
+                }
+            }
+        }
     }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
-*/

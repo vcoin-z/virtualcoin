@@ -1,195 +1,347 @@
 Release Process
 ====================
 
-* * *
+## Branch updates
 
-###update (commit) version in sources
+### Before every release candidate
 
-	virtualcoin-qt.pro
-	contrib/verifysfbinaries/verify.sh
-	doc/README*
-	share/setup.nsi
-	src/clientversion.h (change CLIENT_VERSION_IS_RELEASE to true)
+* Update release candidate version in `CMakeLists.txt` (`CLIENT_VERSION_RC`).
+* Update manpages (after rebuilding the binaries), see [gen-manpages.py](/contrib/devtools/README.md#gen-manpagespy).
+* Update virtualcoin.conf and commit changes if they exist, see [gen-virtualcoin-conf.sh](/contrib/devtools/README.md#gen-virtualcoin-confsh).
+* Align `doc/release-notes.md`, `CHANGELOG.md` and the supported-version status
+  with the candidate. Do not describe an unpublished candidate as a final release.
+  At tagging, replace the candidate's `Unreleased` changelog marker with the
+  actual tag date.
+* Verify `--version` for all seven release executables, including the optional
+  GUI and the `virtualcoin` launcher. Regenerate all seven manpages from the same
+  build and check that the sample configuration matches that daemon's help.
+  A GUI build needs a font-capable platform; on a headless host use
+  `QT_QPA_PLATFORM=xcb xvfb-run -a python3 contrib/devtools/gen-manpages.py`.
+* Check the installer and bundle metadata. Human-readable versions must include
+  the RC suffix; platform fields requiring numeric versions retain their numeric
+  form. Artifact names must identify the candidate consistently.
+* Run the full default unit and functional suites on the final source state.
+  Also explicitly enable all gated wallet suites with
+  `VIRTUALCOIN_RUN_WALLET_TESTS=1`; a default CTest pass does not run them. Run the
+  applicable compiler-instrumented checks, PQ source reconstruction, fixture
+  coverage and lints. Record the build configuration and any skipped checks.
+* Keep test logs, temporary node data and review evidence outside the source
+  repository. Check outgoing history as well as the final tree for research
+  files before pushing release commits or tags.
+* When preparing a testnet restart, verify the current network parameters and
+  coordinate fresh data directories and initial peers with the operators. The
+  existing testnet genesis and message-start bytes do not isolate an old chain
+  automatically. See [testnet restart](release-notes.md#testnet-restart).
 
-###tag version in git
+### Before every major and minor release
 
-	git tag -s v(new version, e.g. 0.9.11.0)
+* Update version in `CMakeLists.txt` (don't forget to set `CLIENT_VERSION_RC` to `0`).
+* Update manpages (see previous section)
+* Write release notes (see "Write the release notes" below) in
+  `doc/release-notes.md`.
 
-###write release notes. git shortlog helps a lot, for example:
+### Before every major release
 
-	git shortlog --no-merges v(current version, e.g. 0.9.10.0)..v(new version, e.g. 0.9.11.0)
+* On both the master branch and the new release branch:
+  - update `CLIENT_VERSION_MAJOR` in [`CMakeLists.txt`](../CMakeLists.txt)
+* On the new release branch in [`CMakeLists.txt`](../CMakeLists.txt):
+  - set `CLIENT_VERSION_MINOR` to `0`
+  - set `CLIENT_VERSION_BUILD` to `0`
+  - set `CLIENT_VERSION_IS_RELEASE` to `true`
 
-* * *
+#### Before branch-off
 
-##perform gitian builds
+* Update translations see [translation_process.md](/doc/translation_process.md#synchronising-translations).
+* Update hardcoded [seeds](/contrib/seeds/README.md).
+* Update the following variables in [`src/kernel/chainparams.cpp`](/src/kernel/chainparams.cpp) for mainnet and testnet:
+  - `m_assumed_blockchain_size` and `m_assumed_chain_state_size` with the current size plus some overhead (see
+    [this](#how-to-calculate-assumed-blockchain-and-chain-state-size) for information on how to calculate them).
+  - The following updates should be reviewed with `reindex-chainstate` and `assumevalid=0` to catch any defect
+    that causes rejection of blocks in the past history.
+  - `chainTxData` with statistics about the transaction count and rate. Use the output of the `getchaintxstats` RPC with an
+    `nBlocks` of 4096 (28 days) and a `bestblockhash` of RPC `getbestblockhash`. Reviewers can verify the results by running
+    `getchaintxstats <window_block_count> <window_final_block_hash>` with the `window_block_count` and `window_final_block_hash` from your output.
+  - `defaultAssumeValid` with the output of RPC `getblockhash` using the `height` of `window_final_block_height` above
+    (and update the block height comment with that height), taking into account the following:
+    - On mainnet, the selected value must not be orphaned, so it may be useful to set the height two blocks back from the tip.
+    - Testnet should be set with a height some tens of thousands back from the tip, due to reorgs there.
+  - `nMinimumChainWork` with the "chainwork" value of RPC `getblockheader` using the same height as that selected for the previous step.
+  - `m_assumeutxo_data` array should be appended to with the values returned by calling `virtualcoin-cli -rpcclienttimeout=0 -named dumptxoutset utxo.dat rollback=<height or hash>`
+    The same height considerations for `defaultAssumeValid` apply.
+* Consider updating the headers synchronization tuning parameters to account for the chainparams updates.
+  The optimal values change very slowly, so this isn't strictly necessary every release, but doing so doesn't hurt.
+  - Update configuration variables in [`contrib/devtools/headerssync-params.py`](/contrib/devtools/headerssync-params.py):
+    - Set `TIME` to the software's expected supported lifetime -- after this time, its ability to defend against a high bandwidth timewarp attacker will begin to degrade.
+    - Set `MINCHAINWORK_HEADERS` to the height used for the `nMinimumChainWork` calculation above.
+    - Check that the other variables still look reasonable.
+  - Run the script. It works fine in CPython, but PyPy is much faster (seconds instead of minutes): `pypy3 contrib/devtools/headerssync-params.py`.
+  - Paste the output defining `HEADER_COMMITMENT_PERIOD` and `REDOWNLOAD_BUFFER_SIZE` into the top of [`src/headerssync.cpp`](/src/headerssync.cpp).
+- Translations on Transifex:
+    - Pull latest translations and commit them on the branch.
+    - VirtualCoin currently uses a stable resource configured in [`.tx/config`](/.tx/config):
+      `o:virtualcoin:p:virtualcoin:r:qt-translation`.
+    - Do not rotate the resource slug per release unless there is a deliberate Transifex migration.
+    - Ensure the source file in Transifex matches `src/qt/locale/virtualcoin_en.xlf`.
 
- From a directory containing the virtualcoin source, gitian-builder and gitian.sigs
-  
-	export SIGNER=(your gitian key, ie bluematt, sipa, etc)
-	export VERSION=(new version, e.g. 0.9.11.0)
-	pushd ./virtualcoin
-	git checkout v${VERSION}
-	popd
-	pushd ./gitian-builder
-        mkdir -p inputs; cd inputs/
+#### After branch-off (on the major release branch)
 
- Register and download the Apple SDK (see OSX Readme for details)
-	visit https://developer.apple.com/downloads/download.action?path=Developer_Tools/xcode_4.6.3/xcode4630916281a.dmg
- 
- Using a Mac, create a tarball for the 10.7 SDK
-	tar -C /Volumes/Xcode/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/ -czf MacOSX10.7.sdk.tar.gz MacOSX10.7.sdk
+- Update the versions.
+- Keep `doc/release-notes.md` as the canonical draft on the release branch.
+- Create a pinned meta-issue for testing the release candidate in
+  `virtualcoin/virtualcoin`, and include links to candidate binaries and
+  `doc/release-notes.md`.
+- Translations on Transifex
+    - If you run branch-specific translation sync, point the Transifex source URL to the release branch:
+      Use src/qt/locale/virtualcoin_en.xlf from the verified release branch.
 
- Fetch and build inputs: (first time, or when dependency versions change)
+#### Before final release
 
-	wget 'http://miniupnp.free.fr/files/download.php?file=miniupnpc-1.9.tar.gz' -O miniupnpc-1.9.tar.gz
-	wget 'https://www.openssl.org/source/openssl-1.0.1h.tar.gz'
-	wget 'http://download.oracle.com/berkeley-db/db-4.8.30.NC.tar.gz'
-	wget 'http://zlib.net/zlib-1.2.8.tar.gz'
-	wget 'ftp://ftp.simplesystems.org/pub/png/src/history/libpng16/libpng-1.6.8.tar.gz'
-	wget 'https://fukuchi.org/works/qrencode/qrencode-3.4.3.tar.bz2'
-	wget 'https://downloads.sourceforge.net/project/boost/boost/1.55.0/boost_1_55_0.tar.bz2'
-	wget 'https://svn.boost.org/trac/boost/raw-attachment/ticket/7262/boost-mingw.patch' -O boost-mingw-gas-cross-compile-2013-03-03.patch
-	wget 'https://download.qt-project.org/official_releases/qt/5.2/5.2.0/single/qt-everywhere-opensource-src-5.2.0.tar.gz'
-	wget 'https://download.qt-project.org/official_releases/qt/5.2/5.2.1/single/qt-everywhere-opensource-src-5.2.1.tar.gz'
-	wget 'https://download.qt-project.org/archive/qt/4.6/qt-everywhere-opensource-src-4.6.4.tar.gz'
-	wget 'https://download.qt-project.org/archive/qt/4.8/4.8.5/qt-everywhere-opensource-src-4.8.5.tar.gz'
-	wget 'https://protobuf.googlecode.com/files/protobuf-2.5.0.tar.bz2'
-	wget 'https://github.com/mingwandroid/toolchain4/archive/10cc648683617cca8bcbeae507888099b41b530c.tar.gz'
-	wget 'http://www.opensource.apple.com/tarballs/cctools/cctools-809.tar.gz'
-	wget 'http://www.opensource.apple.com/tarballs/dyld/dyld-195.5.tar.gz'
-	wget 'http://www.opensource.apple.com/tarballs/ld64/ld64-127.2.tar.gz'
-	wget 'http://cdrkit.org/releases/cdrkit-1.1.11.tar.gz'
-	wget 'https://github.com/theuni/libdmg-hfsplus/archive/libdmg-hfsplus-v0.1.tar.gz'
-	wget 'http://llvm.org/releases/3.2/clang+llvm-3.2-x86-linux-ubuntu-12.04.tar.gz' -O clang-llvm-3.2-x86-linux-ubuntu-12.04.tar.gz
-	wget 'https://raw.githubusercontent.com/theuni/osx-cross-depends/master/patches/cdrtools/genisoimage.diff' -O cdrkit-deterministic.patch
-	cd ..
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/linux/gitian-linux-boost.yml
-	mv build/out/boost-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/linux/gitian-linux-deps.yml
-	mv build/out/bitcoin-deps-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/linux/gitian-linux-qt.yml
-	mv build/out/qt-*.tar.gz inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-boost.yml
-	mv build/out/boost-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-deps.yml
-	mv build/out/bitcoin-deps-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-qt4.yml
-	mv build/out/qt-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-protobuf.yml
-	mv build/out/protobuf-*.zip inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/osx/gitian-osx-native.yml
-	mv build/out/osx-*.tar.gz inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/osx/gitian-osx-depends.yml
-	mv build/out/osx-*.tar.gz inputs/
-	./bin/gbuild ../virtualcoin/contrib/gitian-descriptors/osx/gitian-osx-qt.yml
-	mv build/out/osx-*.tar.gz inputs/
+- Finalize `doc/release-notes.md` on the release branch.
+- Ensure the release-candidate meta-issue has no unresolved release blockers.
+- Ensure release-note labeling/tracking is complete for all included PRs/issues.
 
- The expected SHA256 hashes of the intermediate inputs are:
+#### Tagging a release (candidate)
 
-    f29b7d9577417333fb56e023c2977f5726a7c297f320b175a4108cf7cd4c2d29  boost-linux32-1.55.0-gitian-r1.zip
-    88232451c4104f7eb16e469ac6474fd1231bd485687253f7b2bdf46c0781d535  boost-linux64-1.55.0-gitian-r1.zip
-    46710f673467e367738d8806e45b4cb5931aaeea61f4b6b55a68eea56d5006c5  bitcoin-deps-linux32-gitian-r6.zip
-    f03be39fb26670243d3a659e64d18e19d03dec5c11e9912011107768390b5268  bitcoin-deps-linux64-gitian-r6.zip
-    57e57dbdadc818cd270e7e00500a5e1085b3bcbdef69a885f0fb7573a8d987e1  qt-linux32-4.6.4-gitian-r1.tar.gz
-    60eb4b9c5779580b7d66529efa5b2836ba1a70edde2a0f3f696d647906a826be  qt-linux64-4.6.4-gitian-r1.tar.gz
-    60dc2d3b61e9c7d5dbe2f90d5955772ad748a47918ff2d8b74e8db9b1b91c909  boost-win32-1.55.0-gitian-r6.zip
-    f65fcaf346bc7b73bc8db3a8614f4f6bee2f61fcbe495e9881133a7c2612a167  boost-win64-1.55.0-gitian-r6.zip
-    70de248cd0dd7e7476194129e818402e974ca9c5751cbf591644dc9f332d3b59  bitcoin-deps-win32-gitian-r13.zip
-    9eace4c76f639f4f3580a478eee4f50246e1bbb5ccdcf37a158261a5a3fa3e65  bitcoin-deps-win64-gitian-r13.zip
-    8016f165c92b001ecc4a192109e2237f4de1c93e99a97a19f1ac2ad9f7a4d146  qt-win32-4.8.5-gitian-r5.zip
-    22c25d40a49c6782d4ed6c42563eb336d4aadbf77de92f1b09d8e3214855237f  qt-win64-4.8.5-gitian-r5.zip
-    e2e403e1a08869c7eed4d4293bce13d51ec6a63592918b90ae215a0eceb44cb4  protobuf-win32-2.5.0-gitian-r4.zip
-    a0999037e8b0ef9ade13efd88fee261ba401f5ca910068b7e0cd3262ba667db0  protobuf-win64-2.5.0-gitian-r4.zip
-    512bc0622c883e2e0f4cbc3fedfd8c2402d06c004ce6fb32303cc2a6f405b6df  osx-native-depends-r3.tar.gz
-    560b17ef30607f4552c7f520b4192b742774c55a71f26eb6b938debc8d5f9491  osx-depends-r4.tar.gz
-    d6bec84c7ac8c3aa5aa2ea728bc3561f6fdfb4c58bc616ddfca757d6f4b03198  osx-depends-qt-5.2.1-r4.tar.gz
+Tag directly with git from the repository root:
+
+```sh
+VERSION='1.0.1' # example
+# Verify the release repository before fetching tags.
+git tag -s "v${VERSION}" -m "VirtualCoin ${VERSION}"
+# Publishing is deferred until a verified VirtualCoin release remote exists.
+```
+
+Before tagging, verify `CMakeLists.txt`, `doc/release-notes.md`, manpages, and
+`share/examples/virtualcoin.conf` are in their final state.
+
+## Building
+
+### First time / New builders
+
+Install Guix using one of the installation methods detailed in
+[contrib/guix/INSTALL.md](/contrib/guix/INSTALL.md).
+
+Check out the source code in the following directory hierarchy.
+
+    cd /path/to/your/toplevel/build
+    git clone <url-to-your-guix-sigs-repo> ./guix.sigs
+    git clone <url-to-your-detached-sigs-repo> ./virtualcoin-detached-sigs
+    git clone <url-to-your-virtualcoin-repo> ./virtualcoin
+
+### Write the release notes
+
+Keep `doc/release-notes.md` in the release branch as the single source of
+truth while drafting and reviewing notes. For collaboration, use pull requests
+and/or an issue thread in `virtualcoin/virtualcoin`.
+
+Generate list of authors:
+
+    git log --format='- %aN' v(current version, e.g. 0.18.3)..v(new version, e.g. 1.0.0) | grep -v 'merge-script' | sort -fiu
+
+### Setup and perform Guix builds
+
+Checkout the VirtualCoin version you'd like to build:
+
+```sh
+pushd ./virtualcoin
+SIGNER='(your builder key)'
+VERSION='(new version without v-prefix, e.g. 1.0.0)'
+git fetch origin "v${VERSION}"
+git checkout "v${VERSION}"
+popd
+```
+
+Ensure your guix.sigs are up-to-date if you wish to `guix-verify` your builds
+against other `guix-attest` signatures.
+
+```sh
+git -C ./guix.sigs pull
+```
+
+### Create the macOS SDK tarball (first time, or when SDK version changes)
+
+Create the macOS SDK tarball, see the [macdeploy
+instructions](/contrib/macdeploy/README.md#sdk-extraction) for
+details.
+
+### Build and attest to build outputs
+
+Follow the relevant Guix README.md sections:
+- [Building](/contrib/guix/README.md#building)
+- [Attesting to build outputs](/contrib/guix/README.md#attesting-to-build-outputs)
+
+### Verify other builders' signatures to your own (optional)
+
+- [Verifying build output attestations](/contrib/guix/README.md#verifying-build-output-attestations)
+
+### Commit your non codesigned signature to guix.sigs
+
+```sh
+pushd ./guix.sigs
+git add "${VERSION}/${SIGNER}"/noncodesigned.SHA256SUMS{,.asc}
+git commit -m "Add attestations by ${SIGNER} for ${VERSION} non-codesigned"
+popd
+```
+
+Then open a Pull Request to your `guix.sigs` repository.
+
+## Codesigning
+
+### macOS codesigner only: Create detached macOS signatures (assuming [signapple](https://github.com/achow101/signapple/) is installed and up to date with master branch)
+
+In the `guix-build-${VERSION}/output/x86_64-apple-darwin` and `guix-build-${VERSION}/output/arm64-apple-darwin` directories:
+
+    tar xf virtualcoin-${VERSION}-${ARCH}-apple-darwin-codesigning.tar.gz
+    ./detached-sig-create.sh /path/to/codesign.p12 /path/to/AuthKey_foo.p8 uuid
+    Enter the keychain password and authorize the signature
+    signature-osx-${ARCH}.tar.gz will be created
+
+### Windows codesigner only: Create detached Windows signatures
+
+In the `guix-build-${VERSION}/output/x86_64-w64-mingw32` directory:
+
+    tar xf virtualcoin-${VERSION}-win64-codesigning.tar.gz
+    ./detached-sig-create.sh /path/to/codesign.key
+    Enter the passphrase for the key when prompted
+    signature-win.tar.gz will be created
+
+### Windows and macOS codesigners only: test code signatures
+It is advised to test that the code signature attaches properly prior to tagging by performing the `guix-codesign` step.
+However if this is done, once the release has been tagged in the detached-signatures repo, the `guix-codesign` step must be performed again in order for the guix attestation to be valid when compared against the attestations of non-codesigner builds. The directories created by `guix-codesign` will need to be cleared prior to running `guix-codesign` again.
+
+### Windows and macOS codesigners only: Commit the detached codesign payloads
+
+```sh
+pushd ./virtualcoin-detached-sigs
+# checkout or create the appropriate branch for this release series
+git checkout --orphan <branch>
+# if you are the macOS codesigner
+rm -rf osx
+tar xf signature-osx-x86_64.tar.gz
+tar xf signature-osx-arm64.tar.gz
+# if you are the windows codesigner
+rm -rf win
+tar xf signature-win.tar.gz
+git add -A
+git commit -m "<version>: {osx,win} signature for {rc,final}"
+git tag -s "v${VERSION}" HEAD
+git push the current branch and new tag
+popd
+```
+
+### Non-codesigners: wait for Windows and macOS detached signatures
+
+- Once the Windows and macOS builds each have at least 2 matching signatures,
+  they can be signed with their respective release keys. For major releases,
+  3+ matching signatures are recommended.
+- Detached signatures are then committed to your detached-signatures repository, which can be combined with the unsigned apps to create signed binaries.
+
+### Create the codesigned build outputs
+
+- [Codesigning build outputs](/contrib/guix/README.md#codesigning-build-outputs)
+
+### Verify other builders' signatures to your own (optional)
+
+- [Verifying build output attestations](/contrib/guix/README.md#verifying-build-output-attestations)
+
+### Commit your codesigned signature to guix.sigs (for the signed macOS/Windows binaries)
+
+```sh
+pushd ./guix.sigs
+git add "${VERSION}/${SIGNER}"/all.SHA256SUMS{,.asc}
+git commit -m "Add attestations by ${SIGNER} for ${VERSION} codesigned"
+popd
+```
+
+Then open a Pull Request to your `guix.sigs` repository.
+
+## After at least 2 independent Guix builds match (small-team baseline)
+
+After verifying signatures, combine the `all.SHA256SUMS.asc` file from all
+signers into `SHA256SUMS.asc`:
+
+```bash
+cat "$VERSION"/*/all.SHA256SUMS.asc > SHA256SUMS.asc
+```
 
 
- Build virtualcoind and virtualcoin-qt on Linux32, Linux64, Win32 and OSX:
-  
-	./bin/gbuild --commit virtualcoin=v${VERSION} ../virtualcoin/contrib/gitian-descriptors/linux/gitian-linux-virtualcoin.yml
-	./bin/gsign --signer $SIGNER --release ${VERSION} --destination ../gitian.sigs/ ../virtualcoin/contrib/gitian-descriptors/linux/gitian-linux-virtualcoin.yml
-	pushd build/out
-	zip -r virtualcoin-${VERSION}-linux-gitian.zip *
-	mv virtualcoin-${VERSION}-linux-gitian.zip ../../../
-	popd
-	./bin/gbuild --commit virtualcoin=v${VERSION} ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-virtualcoin.yml
-	./bin/gsign --signer $SIGNER --release ${VERSION}-win --destination ../gitian.sigs/ ../virtualcoin/contrib/gitian-descriptors/windows/gitian-win-virtualcoin.yml
-	pushd build/out
-	zip -r virtualcoin-${VERSION}-win-gitian.zip *
-	mv virtualcoin-${VERSION}-win-gitian.zip ../../../
-	popd
-        ./bin/gbuild --commit virtualcoin=v${VERSION} ../virtualcoin/contrib/gitian-descriptors/osx/gitian-osx-virtualcoin.yml
-        ./bin/gsign --signer $SIGNER --release ${VERSION}-osx --destination ../gitian.sigs/ ../virtualcoin/contrib/gitian-descriptors/osx/gitian-osx-virtualcoin.yml
-	pushd build/out
-	mv VirtualCoin-Qt.dmg ../../../
-	popd
-	popd
+- Upload to your release hosting server:
+    1. The contents of each `./virtualcoin/guix-build-${VERSION}/output/${HOST}/` directory.
 
-  Build output expected:
+       Guix will output all of the results into host subdirectories, but the SHA256SUMS
+       file does not include these subdirectories. In order for downloads via torrent
+       to verify without directory structure modification, all of the uploaded files
+       need to be in the same directory as the SHA256SUMS file.
 
-  1. linux 32-bit and 64-bit binaries + source (virtualcoin-${VERSION}-linux-gitian.zip)
-  2. windows 32-bit binaries + installer + source (virtualcoin-${VERSION}-win-gitian.zip)
-  3. OSX installer (VirtualCoin-Qt.dmg)
-  4. Gitian signatures (in gitian.sigs/${VERSION}[-win|-osx]/(your gitian key)/
+       Wait until all of these files have finished uploading before uploading the SHA256SUMS(.asc) files.
 
-repackage gitian builds for release as stand-alone zip/tar/installer exe
+    2. The `SHA256SUMS` file
 
-**Linux .tar.gz:**
+    3. The `SHA256SUMS.asc` combined signature file you just created.
 
-	unzip virtualcoin-${VERSION}-linux-gitian.zip -d virtualcoin-${VERSION}-linux
-	tar czvf virtualcoin-${VERSION}-linux.tar.gz virtualcoin-${VERSION}-linux
-	rm -rf virtualcoin-${VERSION}-linux
+- After uploading release candidate binaries, notify your project's developer/community channels
+  that a release candidate is available for testing. Include a link to the release
+  notes draft.
 
-**Windows .zip and setup.exe:**
+- The server will automatically create an OpenTimestamps file and torrent of the directory.
 
-	unzip virtualcoin-${VERSION}-win-gitian.zip -d virtualcoin-${VERSION}-win
-	mv virtualcoin-${VERSION}-win/virtualcoin-*-setup.exe .
-	zip -r virtualcoin-${VERSION}-win.zip virtualcoin-${VERSION}-win
-	rm -rf virtualcoin-${VERSION}-win
+- Optionally help seed this torrent. To get the `magnet:` URI use:
 
-###Next steps:
+  ```sh
+  transmission-show -m <torrent file>
+  ```
 
-* Code-sign Windows -setup.exe (in a Windows virtual machine using signtool)
+  Insert the magnet URI into the announcement sent to mailing lists. This permits
+  people without access to your primary release host to download the binary distribution.
+  Also publish it in your release metadata.
 
-* upload builds to github
+- Keep final notes in `doc/release-notes.md` on the release branch and link to
+  them from the GitHub release page. If your branch maintains a
+  `doc/release-notes/` archive directory, you may also copy notes there.
 
-* create SHA256SUMS for builds, and PGP-sign it
+- Update your project website/release portal
 
-* update vcoin.ca version
-  make sure all OS download links go to the right versions
-  
-* update download sizes on vcoin.ca
+  - blog post
 
-* update forum version
+  - maintained versions table
 
-* update wiki download links
+  - RPC documentation update
 
-* update wiki changelog
+      - Regenerate and publish RPC documentation
 
-Commit your signature to gitian.sigs:
 
-	pushd gitian.sigs
-	git add ${VERSION}/${SIGNER}
-	git add ${VERSION}-win/${SIGNER}
-	git commit -a
-	git push  # Assuming you can push to the gitian.sigs tree
-	popd
+- Update repositories
 
--------------------------------------------------------------------------
+  - Delete post-EOL release branches and create a tag `v${branch_name}-final`.
 
-### After 3 or more people have gitian-built, repackage gitian-signed zips:
+  - Delete "Needs backport" labels for non-existing branches.
 
-- Upload gitian zips to github
+  - Update packaging repos
 
-- Announce the release:
+      - Push/update Flatpak packaging
 
-  - Add the release to vcoin.ca: https://github.com/virtualcoinproject/vcoin.ca/tree/master/_releases
+      - Push/update Snap packaging
 
-  - Release sticky on virtualcointalk
+  - Create a new GitHub release with a link to `doc/release-notes.md` in the
+    tagged release branch
 
-  - Virtualcoin-development mailing list
+- Announce the release using your project's official channels.
 
-  - Optionally reddit /r/VCCoin, ...
+### Additional information
 
-- Celebrate 
+#### <a name="how-to-calculate-assumed-blockchain-and-chain-state-size"></a>How to calculate `m_assumed_blockchain_size` and `m_assumed_chain_state_size`
+
+Both variables are used as a guideline for how much space the user needs on their drive in total, not just strictly for the blockchain.
+Note that all values should be taken from a **fully synced** node and have an overhead of 5-10% added on top of its base value.
+
+To calculate `m_assumed_blockchain_size`, take the size in GiB of these directories:
+- For `mainnet` -> the data directory, excluding the `/testnet` and `/regtest` directories and any overly large files, e.g. a huge `debug.log`
+- For `testnet` -> `/testnet`
+
+To calculate `m_assumed_chain_state_size`, take the size in GiB of these directories:
+- For `mainnet` -> `/chainstate`
+- For `testnet` -> `/testnet/chainstate`
+
+Notes:
+- When taking the size for `m_assumed_blockchain_size`, there's no need to exclude the `/chainstate` directory since it's a guideline value and an overhead will be added anyway.
+- The expected overhead for growth may change over time. Consider whether the percentage needs to be changed in response; if so, update it here in this section.

@@ -1,0 +1,33 @@
+# /etc/conf.d/virtualcoind: config file for /etc/init.d/virtualcoind
+
+# Config file location
+#VIRTUALCOIND_CONFIGFILE="/etc/virtualcoin/virtualcoin.conf"
+
+# What directory to write pidfile to?  (created and owned by $VIRTUALCOIND_USER)
+#VIRTUALCOIND_PIDDIR="/var/run/virtualcoind"
+
+# What filename to give the pidfile
+#VIRTUALCOIND_PIDFILE="${VIRTUALCOIND_PIDDIR}/virtualcoind.pid"
+
+# Where to write virtualcoind data (be mindful that the blockchain is large)
+#VIRTUALCOIND_DATADIR="/var/lib/virtualcoind"
+
+# User and group to own virtualcoind process
+#VIRTUALCOIND_USER="virtualcoin"
+#VIRTUALCOIND_GROUP="virtualcoin"
+
+# Path to virtualcoind executable
+#VIRTUALCOIND_BIN="/usr/bin/virtualcoind"
+
+# Nice value to run virtualcoind under
+#VIRTUALCOIND_NICE=0
+
+# Additional options (avoid -conf and -datadir, use flags above)
+#VIRTUALCOIND_OPTS=""
+
+# The timeout in seconds OpenRC will wait for virtualcoind to terminate
+# after a SIGTERM has been raised.
+# Note that this will be mapped as argument to start-stop-daemon's
+# '--retry' option, which means you can specify a retry schedule
+# here. For more information see man 8 start-stop-daemon.
+VIRTUALCOIND_SIGTERM_TIMEOUT=600

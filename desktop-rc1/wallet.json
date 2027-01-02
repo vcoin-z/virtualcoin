@@ -1,0 +1,11 @@
+{
+  "after": {
+    "src/init.cpp": "1436bb8f979aa2bb75779249fa242c4231ca169e4ea9a7e47df53c7897e5009b",
+    "src/rpc/server.cpp": "662448cee4bafaaa2a9867cb0144eddb50225f0bf9d71937100e894affcb5c01"
+  },
+  "before": {
+    "src/init.cpp": "a28b3af8577486879a94f724f1e9c7ef21cc3e7c1066a5e5627b0abbce1570b1",
+    "src/rpc/server.cpp": "1abc28801ddfe72e32f78ebdae9856697b1c6ebbb2e8f64842864b9407592e42"
+  },
+  "patch": "1a958885a005f5a293c5b06191d874e856f8a91d2e42f1d9ec12855bc34f8b86"
+}

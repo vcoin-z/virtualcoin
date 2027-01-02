@@ -1,0 +1,70 @@
+# VirtualCoin (VC)
+
+Experimental CPU-mineable cryptocurrency designed around
+post-quantum cryptographic primitives.
+
+VirtualCoin is derived from Tidecoin and Bitcoin Core.
+An independent production network has not been launched.
+
+## Network and Monetary Policy
+
+- Ticker: VC
+- Development genesis: December 10, 2026
+- Initial block reward: 20 VC
+- Halving interval: 525,000 blocks
+- Target block spacing: 60 seconds
+- Scheduled issuance: approximately 21 million VC
+- Consensus money-range limit: 210 million VC
+- Decimal places: 8
+- Mining: Yespower 1.0, N=2048, r=8
+- Difficulty averaging window: 17 blocks
+- Mainnet P2P port: 28755
+- Mainnet RPC port: 28754
+- AuxPoW: disabled on public networks
+- Scrypt: disabled on public networks
+- Premine: none planned
+- Developer fee: none planned
+- License: MIT
+
+## Cryptography
+
+- Falcon-512 and Falcon-1024
+- ML-DSA-44, ML-DSA-65 and ML-DSA-87
+- Hardened-only PQHD wallet derivation
+- Opportunistic ML-KEM-512 P2P encryption
+- SHA-512 witness scripts
+- Independent VirtualCoin signature domains
+
+Extended post-quantum consensus rules activate at block 1.
+
+Encrypted transport does not authenticate peer identity.
+Unencrypted transport remains supported.
+
+## Development Status
+
+- Independent genesis blocks implemented.
+- Native Yespower mining implemented.
+- C++ regression suites passed: 155/155.
+- Isolated mainnet mining fixture: 36 blocks.
+- Independently calculated difficulty adjustments: 19.
+- Experimental kernel and chainstate utility tested.
+- GUI source rebranding completed; GUI build pending.
+- Independent security audit pending.
+
+Automated tests do not guarantee cryptographic security.
+Do not use experimental builds to store real funds.
+
+## Documentation
+
+- README.md
+- SECURITY.md
+- doc/whitepaper.md
+- doc/developer-notes.md
+
+## Upstream Attribution
+
+Tidecoin: https://github.com/tidecoin/tidecoin
+Bitcoin Core: https://github.com/bitcoin/bitcoin
+
+These are upstream project links, not VirtualCoin services.
+Original copyright notices and licenses are retained.

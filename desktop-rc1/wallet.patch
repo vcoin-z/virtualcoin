@@ -1,0 +1,264 @@
+--- a/src/init.cpp
++++ b/src/init.cpp
+@@ -904,115 +904,57 @@
+ }
+ 
+ 
+-// Dedicated local scalability experiment.
+-// This source copy is not a production or release build.
+-static bool CheckVPoP8192Experiment(
+-    const ArgsManager& args,
+-    const CChainParams& chainparams)
+-{
+-    if (chainparams.GetChainType() != ChainType::REGTEST ||
+-        !chainparams.GetConsensus().fVirtualCoinTreasuryTest) {
+-        return InitError(Untranslated(
+-            "VPoP 8192 experiment requires treasury regtest."));
+-    }
+-
+-
+-    // BM2 is an isolated Linux loopback P2P experiment.
+-    // Ordinary experimental startup remains offline.
+-
+-    const char* bm2_env =
+-        std::getenv("VC_BM2_LOOPBACK_TEST");
+-
+-    const bool bm2_requested =
+-        bm2_env && std::string{bm2_env} == "1";
+-
+-    bool bm2_interface_ok = false;
+-
++// Step 11 uses the shared main-chain rules, with a dedicated offline wallet probe.
++#if defined(VIRTUALCOIN_471_PRIVATE_BOOTSTRAP) || defined(VIRTUALCOIN_471_PAYMENTS_ENABLED)
++#error Do not mix the private ceremony flags with the offline wallet candidate.
++#endif
++static bool CheckVC471Candidate(const ArgsManager& args, const CChainParams& network)
++{
++    const auto& c = network.GetConsensus();
++    if (network.GetChainType() != ChainType::MAIN || c.fVirtualCoinTreasuryTest ||
++        c.fVirtualCoinMonetaryPolicy || !c.virtualcoinTreasuryCommitment ||
++        c.hashGenesisBlock != uint256{"842f63d32a5d81b244b70decac4e16f02c916d04d18be9ffe73e26b8b6b166f0"} ||
++        !c.launch_ids || c.launch_payee.size() != 66 || (*c.launch_ids)[0] != c.hashGenesisBlock ||
++        (*c.launch_ids)[8] != uint256{"efa9beea83f7797e684178f71cd79fc65708f880b067f013189f5eda96294f46"} ||
++        !g_wallet_init_interface.HasWalletSupport() || args.GetBoolArg("-disablewallet", true) ||
++        !args.IsArgNegated("-wallet") || !args.GetArgs("-wallet").empty() ||
++        args.GetBoolArg("-walletbroadcast", true) || !args.IsArgNegated("-conf") ||
++        !args.IsArgNegated("-settings") || !args.GetPathArg("-datadir").is_absolute() ||
++        args.GetBoolArg("-networkactive", true) || args.GetBoolArg("-listen", true) ||
++        args.GetBoolArg("-dnsseed", true) || args.GetBoolArg("-fixedseeds", true) ||
++        args.GetBoolArg("-discover", true) || args.GetBoolArg("-listenonion", true) ||
++        args.GetBoolArg("-dns", true) || args.GetBoolArg("-daemon", false) ||
++        args.GetBoolArg("-rest", false) || args.GetBoolArg("-natpmp", false) ||
++        args.GetBoolArg("-i2pacceptincoming", false) || args.GetBoolArg("-daemonwait", false) ||
++        args.GetArgs("-connect") != std::vector<std::string>{"0"} ||
++        args.GetArgs("-rpcbind") != std::vector<std::string>{"127.0.0.1"} ||
++        args.GetArgs("-rpcallowip") != std::vector<std::string>{"127.0.0.1"} ||
++        args.GetArg("-rpcport", "") != "28754" || !args.GetBoolArg("-server", false) ||
++        args.GetArg("-assumevalid", "") != "0" || args.GetArg("-prune", "") != "0" ||
++        args.GetArg("-checklevel", "") != "4" || args.GetArg("-checkblocks", "") != "0" ||
++        (args.IsArgSet("-loadblock") && (args.GetArgs("-loadblock").size() != 1 ||
++                                         !args.GetPathArg("-loadblock").is_absolute()))) {
++        return InitError(Untranslated("VC471 offline wallet candidate requires the isolated Step 11 profile"));
++    }
++    for (const auto* key : {"-addnode", "-seednode", "-bind", "-whitebind", "-proxy", "-onion",
++                            "-i2psam", "-externalip", "-rpcuser", "-rpcpassword", "-rpcauth",
++                            "-rpccookiefile", "-rpccookieperms", "-walletdir", "-blocksdir",
++                            "-walletnotify", "-blocknotify", "-alertnotify", "-ipcbind", "-signer",
++                            "-signet", "-test", "-mocktime", "-pid", "-checkpoints"}) {
++        if (args.IsArgSet(key)) return InitError(Untranslated("Unexpected offline wallet option"));
++    }
+ #ifdef __linux__
+-    if (bm2_requested) {
+-        struct ifaddrs* interfaces = nullptr;
+-
+-        if (::getifaddrs(&interfaces) == 0) {
+-            bool loopback_seen = false;
+-            bool other_interface = false;
+-
+-            for (auto* entry = interfaces;
+-                 entry != nullptr;
+-                 entry = entry->ifa_next) {
+-
+-                if (entry->ifa_flags & IFF_LOOPBACK) {
+-                    loopback_seen = true;
+-                } else {
+-                    other_interface = true;
+-                }
+-            }
+-
+-            ::freeifaddrs(interfaces);
+-
+-            bm2_interface_ok =
+-                loopback_seen && !other_interface;
+-        }
+-    }
+-#endif
+-
+-    const bool bm2_node_a =
+-        args.GetArgs("-bind") ==
+-            std::vector<std::string>{"127.0.0.1:19444"} &&
+-        args.GetIntArg("-port", 0) == 19444 &&
+-        args.GetArgs("-connect") ==
+-            std::vector<std::string>{"0"};
+-
+-    const bool bm2_node_b =
+-        args.GetArgs("-bind") ==
+-            std::vector<std::string>{"127.0.0.1:19445"} &&
+-        args.GetIntArg("-port", 0) == 19445 &&
+-        args.GetArgs("-connect") ==
+-            std::vector<std::string>{"127.0.0.1:19444"};
+-
+-    const bool bm2_profile =
+-        bm2_requested &&
+-        bm2_interface_ok &&
+-        (bm2_node_a || bm2_node_b) &&
+-        args.GetBoolArg("-networkactive", false) &&
+-        args.GetBoolArg("-listen", false) &&
+-        !args.GetBoolArg("-dnsseed", true) &&
+-        !args.GetBoolArg("-fixedseeds", true) &&
+-        !args.GetBoolArg("-discover", true) &&
+-        !args.GetBoolArg("-listenonion", true) &&
+-        !args.GetBoolArg("-natpmp", true) &&
+-        args.GetArgs("-onlynet") ==
+-            std::vector<std::string>{"ipv4"} &&
+-        args.GetArgs("-addnode").empty() &&
+-        args.GetArgs("-proxy").empty() &&
+-        args.GetArgs("-whitebind").empty() &&
+-        args.GetArgs("-externalip").empty() &&
+-        args.GetArgs("-seednode").empty();
+-
+-    if (bm2_requested && !bm2_profile) {
+-        return InitError(Untranslated(
+-            "BM2 requires an isolated loopback-only test network."));
+-    }
+-
+-    if (!bm2_profile &&
+-        (args.GetBoolArg("-networkactive", true) ||
+-         args.GetBoolArg("-listen", true) ||
+-         args.GetBoolArg("-dnsseed", true) ||
+-         args.GetBoolArg("-fixedseeds", true) ||
+-         args.GetArgs("-connect") !=
+-            std::vector<std::string>{"0"})) {
+-        return InitError(Untranslated(
+-            "VPoP 8192 experiment requires networking disabled."));
+-    }
+-
+-
+-    if (args.GetArgs("-rpcbind") !=
+-            std::vector<std::string>{"127.0.0.1"} ||
+-        args.GetArgs("-rpcallowip") !=
+-            std::vector<std::string>{"127.0.0.1"}) {
+-        return InitError(Untranslated(
+-            "VPoP 8192 experiment requires localhost-only RPC."));
+-    }
+-
++    struct ifaddrs* all{nullptr};
++    if (::getifaddrs(&all) != 0) return InitError(Untranslated("Cannot verify local interfaces"));
++    bool up_loopback{false}, other_up{false};
++    for (auto* entry = all; entry; entry = entry->ifa_next) {
++        if (!(entry->ifa_flags & IFF_UP)) continue;
++        if (entry->ifa_flags & IFF_LOOPBACK) up_loopback = true;
++        else other_up = true;
++    }
++    ::freeifaddrs(all);
++    if (!up_loopback || other_up) return InitError(Untranslated("Only loopback may be up"));
++#endif
+     return true;
+ }
+ 
+@@ -1020,7 +962,8 @@
+ {
+     const CChainParams& chainparams = Params();
+     // Shared parameter initialization is also used by unit tests.
+-    // The experimental runtime guard remains mandatory in AppInitMain.
++    // Enforce the offline wallet profile before acquiring the data directory lock.
++    if (!CheckVC471Candidate(args, chainparams)) return false;
+     // ********************************************************* Step 2: parameter interactions
+ 
+     // also see: InitParameterInteraction()
+@@ -1487,7 +1430,7 @@
+ {
+     const ArgsManager& args = *Assert(node.args);
+     const CChainParams& chainparams = Params();
+-    if (!CheckVPoP8192Experiment(args, chainparams)) {
++    if (!CheckVC471Candidate(args, chainparams)) {
+         return false;
+     }
+ 
+@@ -1585,6 +1528,19 @@
+ #ifdef ENABLE_ZMQ
+     RegisterZMQRPCCommands(tableRPC);
+ #endif
++
++    // Link the complete native RPC groups, including the AuxPoW implementation.
++    // Only the limited table admitted by rpc/server.cpp may reach HTTP RPC.
++    const auto registered = tableRPC.listCommands();
++    const std::set<std::string> expected_methods{
++        "getbestblockhash", "getblock", "getblockchaininfo", "getblockcount", "getblockhash",
++        "getchaintips", "getnetworkinfo", "getpeerinfo", "getrawmempool", "validateaddress",
++        "verifychain", "help", "stop", "listwallets", "listwalletdir", "getwalletinfo",
++        "createwallet", "loadwallet", "unloadwallet",
++    };
++    if (std::set<std::string>(registered.begin(), registered.end()) != expected_methods) {
++        return InitError(Untranslated("Incomplete or unexpected Step 11 RPC table"));
++    }
+ 
+     // Check port numbers
+     if (!CheckHostPortOptions(args)) return false;
+--- a/src/rpc/server.cpp
++++ b/src/rpc/server.cpp
+@@ -26,6 +26,8 @@
+ #include <chrono>
+ #include <memory>
+ #include <mutex>
++#include <set>
++#include <string>
+ #include <unordered_map>
+ 
+ using util::SplitString;
+@@ -256,6 +258,15 @@
+ {
+     CHECK_NONFATAL(!IsRPCRunning()); // Only add commands before rpc is running
+ 
++    // Step 11 is an isolated main-chain wallet test. Filter at registration so
++    // help, discovery and execution all see exactly the same restricted table.
++    static const std::set<std::string> allowed{
++        "getbestblockhash", "getblock", "getblockchaininfo", "getblockcount", "getblockhash",
++        "getchaintips", "getnetworkinfo", "getpeerinfo", "getrawmempool", "validateaddress",
++        "verifychain", "help", "stop", "listwallets", "listwalletdir", "getwalletinfo",
++        "createwallet", "loadwallet", "unloadwallet",
++    };
++    if (allowed.count(name) == 0) return;
+     mapCommands[name].push_back(pcmd);
+ }
+ 
+@@ -481,6 +492,18 @@
+     return false;
+ }
+ 
++// Only an empty descriptor wallet without private keys may be created.
++// The CLI supplies positional arguments. Reject named and extra arguments here,
++// before parameter conversion and dispatch to a wallet implementation.
++static bool VC471ProbeParameters(const std::string& method, const UniValue& params)
++{
++    const bool create = method == "createwallet";
++    if (!create && method != "loadwallet" && method != "unloadwallet") return true;
++    if (!params.isArray() || params.size() != (create ? 3U : 1U) ||
++        !params[0].isStr() || params[0].get_str() != "VC471Probe") return false;
++    return !create || (params[1].isTrue() && params[2].isTrue());
++}
++
+ UniValue CRPCTable::execute(const JSONRPCRequest &request) const
+ {
+     // Return immediately if in warmup
+@@ -488,6 +511,10 @@
+         LOCK(g_rpc_warmup_mutex);
+         if (fRPCInWarmup)
+             throw JSONRPCError(RPC_IN_WARMUP, rpcWarmupStatus);
++    }
++
++    if (!VC471ProbeParameters(request.strMethod, request.params)) {
++        throw JSONRPCError(RPC_INVALID_PARAMS, "Step 11 permits only the blank VC471Probe wallet");
+     }
+ 
+     // Find method

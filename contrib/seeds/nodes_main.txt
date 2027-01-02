@@ -1,0 +1,2 @@
+# VirtualCoin mainnet fixed seeds.
+# No verified VirtualCoin mainnet nodes configured.

@@ -1,37 +1,37 @@
-src/*.exe
-src/virtualcoin
-src/virtualcoind
-src/test_virtualcoin
-.*.swp
-*.*~*
-*.bak
-*.o
-*.rej
-*.orig
+# Patterns that are specific to a text editor, IDE, operating system, or user
+# environment are not added here. They should be added to your local gitignore
+# file instead:
+# https://docs.github.com/en/get-started/git-basics/ignoring-files#configuring-ignored-files-for-all-repositories-on-your-computer
+
+# Build subdirectories.
+/*build*
+!/build-aux
+!/build_msvc
+
+# Functional test cache artifacts
+/test/cache/
+
+*.pyc
+
+# Only ignore unexpected patches
 *.patch
-.virtualcoin
+!contrib/guix/patches/*.patch
+!depends/patches/**/*.patch
+!src/pq/patches/*.patch
+!test/lint/subtree-patches/**/*.patch
 
-# Compilation and Qt preprocessor part
-*.qm
-Makefile
-virtualcoin-qt
-VirtualCoin-Qt.app
+/CMakeUserPresets.json
 
-# Unit-tests
-Makefile.test
-virtualcoin-qt_test
+# Previous releases
+/releases
 
-# Resources cpp
-qrc_*.cpp
+# cargo default target dir
+target/
 
-# Qt creator
-*.pro.user
+/guix-build-*
 
-# Mac specific
-.DS_Store
-build
+/ci/scratch/
+/.cache
 
-!src/leveldb-*/Makefile
-.cproject
-.project
-
+# Keep local research outside the node repository.
+/research/

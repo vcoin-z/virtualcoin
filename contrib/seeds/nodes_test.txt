@@ -1,0 +1,2 @@
+# VirtualCoin testnet fixed seeds.
+# No verified VirtualCoin testnet nodes configured.

@@ -1,47 +1,78 @@
-VirtualCoin 0.8.x BETA
-====================
+VirtualCoin Documentation
+=====================
 
-Copyright (c) 2009-2013 Bitcoin Developers
-Copyright (c) 2011-2013 VirtualCoin Developers
+This directory contains user, operator, and developer documentation for VirtualCoin.
 
-Distributed under the MIT/X11 software license, see the accompanying
-file COPYING or http://www.opensource.org/licenses/mit-license.php.
-This product includes software developed by the OpenSSL Project for use in the [OpenSSL Toolkit](http://www.openssl.org/). This product includes
-cryptographic software written by Eric Young ([eay@cryptsoft.com](mailto:eay@cryptsoft.com)), and UPnP software written by Thomas Bernard.
+Post-Quantum First
+------------------
+Start here for VirtualCoin-specific behavior and architecture:
 
+- [Whitepaper](whitepaper.md)
+- [Post-Quantum RPC Commands](pq-rpc.md)
+- [Developer Notes](developer-notes.md)
+- [PQHD Design Notes](design/pqhd.md)
+- [Falcon-512 Verification Report](design/falcon-verification.md)
+- [Dependencies and Review Policy](dependencies.md)
+- [Security Policy](/SECURITY.md)
 
-Intro
----------------------
-VirtualCoin is a free open source peer-to-peer electronic cash system that is
-completely decentralized, without the need for a central server or trusted
-parties.  Users hold the crypto keys to their own money and transact directly
-with each other, with the help of a P2P network to check for double-spending.
+Build Guides
+------------
 
-
-Setup
----------------------
-You need the Qt4 run-time libraries to run VirtualCoin-Qt. On Debian or Ubuntu:
-	`sudo apt-get install libqtgui4`
-
-Unpack the files into a directory and run:
-
-- bin/32/virtualcoin-qt (GUI, 32-bit)
-- bin/32/virtualcoind (headless, 32-bit)
-- bin/64/virtualcoin-qt (GUI, 64-bit)
-- bin/64/virtualcoind (headless, 64-bit)
-
-See the documentation at the [VirtualCoin Wiki](http://virtualcoin.info)
-for help and more information.
-
-
-Other Pages
----------------------
 - [Unix Build Notes](build-unix.md)
-- [OSX Build Notes](build-osx.md)
-- [Windows Build Notes](build-msw.md)
-- [Coding Guidelines](coding.md)
+- [macOS Build Guide](build-osx.md)
+- [Windows Build Notes (MinGW)](build-windows.md)
+- [Windows / MSVC Build Guide](build-windows-msvc.md)
+- [FreeBSD Build Guide](build-freebsd.md)
+- [OpenBSD Build Guide](build-openbsd.md)
+- [NetBSD Build Guide](build-netbsd.md)
+
+Runtime and Interfaces
+----------------------
+
+- [JSON-RPC Interface](JSON-RPC-interface.md)
+- [REST Interface](REST-interface.md)
+- [ZMQ](zmq.md)
+- [virtualcoin.conf Configuration File](virtualcoin-conf.md)
+- [Init Scripts](init.md)
+
+Wallet and Transaction Flow
+---------------------------
+
+- [PSBT Support](psbt.md)
+- [Offline Signing Tutorial](offline-signing-tutorial.md)
+- [Multisig Tutorial](multisig-tutorial.md)
+- [Managing Wallets](managing-wallets.md)
+- [Descriptors](descriptors.md)
+
+Development and Process
+-----------------------
+
+- [Productivity Notes](productivity.md)
 - [Release Process](release-process.md)
-- [Release Notes](release-notes.md)
-- [Multiwallet Qt Development](multiwallet-qt.md)
-- [Unit Tests](unit-tests.md)
 - [Translation Process](translation_process.md)
+- [Translation Strings Policy](translation_strings_policy.md)
+- [Internal Design Docs](design/)
+
+Network and Operations
+----------------------
+
+- [Tor Support](tor.md)
+- [I2P Support](i2p.md)
+- [CJDNS Support](cjdns.md)
+- [P2P Bad Ports](p2p-bad-ports.md)
+- [Reduce Memory Usage](reduce-memory.md)
+- [Reduce Traffic](reduce-traffic.md)
+- [Transaction Relay Policy](policy/README.md)
+- [DNS Seed Policy](dnsseed-policy.md)
+
+Miscellaneous
+-------------
+
+- [Assets Attribution](assets-attribution.md)
+- [Files](files.md)
+- [Fuzzing](fuzzing.md)
+- [Benchmarking](benchmarking.md)
+
+License
+-------
+Distributed under the [MIT software license](/COPYING).
